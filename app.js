@@ -120,8 +120,15 @@ function renderProfits(sales) {
 }
 
 function supplierLink(value) {
+  const contact = value.trim();
+  if (/^\+?[0-9٠-٩۰-۹][0-9٠-٩۰-۹ ().-]*$/.test(contact)) {
+    const digits = contact.replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) % 16)).replace(/[^0-9]/g, '');
+    if (digits.length >= 7 && digits.length <= 17) {
+      return 'tel:' + (contact.startsWith('+') ? '+' : '') + digits;
+    }
+  }
   try {
-    const url = new URL(value);
+    const url = new URL(contact);
     if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) return url.href;
   } catch { /* Empty or invalid URL. */ }
   return '';
@@ -303,8 +310,14 @@ function renderCustomer(key) {
     const facts = element('dl', '', 'facts');
     const time = timeline(record);
     const url = supplierLink(record.supplierUrl);
-    const supplier = url ? link(record.supplier || 'فتح رابط المورّد', url) : record.supplier;
-    if (url) {
+    let supplier = record.supplier;
+    if (url.startsWith('tel:')) {
+      const phone = link(record.supplierUrl, url);
+      phone.dir = 'ltr';
+      supplier = element('span', record.supplier ? record.supplier + ' · ' : '');
+      supplier.append(phone);
+    } else if (url) {
+      supplier = link(record.supplier || 'فتح رابط المورّد', url);
       supplier.target = '_blank';
       supplier.rel = 'noopener noreferrer';
     }
@@ -439,8 +452,12 @@ form.onsubmit = async event => {
   if (data.type === 'sale') {
     const end = endDate(data);
     if (phoneKey(data.whatsapp).length < 7 || !end || end <= data.date ||
-        (data.plan === 'custom' && !data.customPlan) || (data.supplierUrl && !supplierLink(data.supplierUrl))) {
-      byId('formError').textContent = 'راجع رقم الواتساب ونوع الاشتراك ومدّته. اكتب رابط المورّد بصيغة https:// عند إضافته.';
+        (data.plan === 'custom' && !data.customPlan)) {
+      byId('formError').textContent = 'راجع رقم واتساب العميل ونوع الاشتراك ومدّته.';
+      return;
+    }
+    if (data.supplierUrl && !supplierLink(data.supplierUrl)) {
+      byId('formError').textContent = 'أدخل رقم جوال المورّد أو رابط موقع أو واتساب صالح.';
       return;
     }
     data.title ||= planLabel(data);
