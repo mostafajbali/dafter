@@ -1,4 +1,4 @@
-const cacheName = 'dafter-shell-v4';
+const cacheName = 'dafter-shell-v5';
 const files = ['./', './index.html', './style.css', './app.js', './secrets.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(files)));
