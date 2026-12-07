@@ -4,8 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#133d32">
-<title>دفتر الشغل</title>
+<title>دفتر الشغل | موجيتال</title>
+<meta name="apple-mobile-web-app-title" content="موجيتال">
 <link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" type="image/png" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link rel="stylesheet" href="./style.css">
 <script src="./secrets.js" defer></script>
@@ -14,7 +16,13 @@
 <body>
 <main>
 <header>
-<div><h1>دفتر الشغل</h1><p>مهامك اليومية ومبيعاتك في مكان واحد</p></div>
+<div class="brand">
+<img src="./icon-192.png" alt="" width="72" height="72">
+<div>
+<p class="brand-name">شركة موجيتال <bdi lang="en">MOJITAL</bdi></p>
+<h1>دفتر الشغل</h1>
+</div>
+</div>
 <button id="add">+ عميل جديد</button>
 </header>
 <section aria-label="ملخص السجل" class="stats">
@@ -54,7 +62,7 @@
 <div class="actions"><button type="submit">حفظ السجل</button><button type="button" id="cancel" class="secondary">إلغاء</button></div>
 </form>
 </section>
-<section class="journal">
+<section class="journal" id="journal">
 <h2>السجل</h2>
 <div class="filters">
 <label>بحث<input id="search" type="search" placeholder="اسم العميل، الخدمة أو المهمة"></label>

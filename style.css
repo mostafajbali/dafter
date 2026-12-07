@@ -2,21 +2,50 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0}
-main{width:min(920px,100%);margin:auto;padding:clamp(16px,5vw,50px)}
+main {
+  width: min(1280px, 100%);
+  margin-inline: auto;
+  padding: clamp(12px, 3vw, 44px);
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
 header{background:#133d32;color:white;border-radius:24px;padding:clamp(20px,5vw,42px);display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}
 h1,h2,p{margin:0}
 h1{font-size:clamp(2rem,6vw,3.25rem)}
-header p{color:#d5e6dd;margin-top:8px}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: clamp(8px, 2vw, 16px);
+  min-width: 0;
+}
+.brand img {
+  inline-size: clamp(52px, 10vw, 84px);
+  block-size: auto;
+  border-radius: 20%;
+  border: 1px solid #ffffff4d;
+  flex: none;
+}
+.brand-name {
+  color: #d9efaa;
+  font-weight: 700;
+}
+.brand-name bdi {
+  display: inline-block;
+  margin-inline-start: 0.35em;
+  font-size: 0.85em;
+  letter-spacing: 0.07em;
+}
 button,input,select,textarea{font:inherit}
 button{border:0;border-radius:10px;padding:10px 16px;background:#175540;color:white;cursor:pointer;min-height:44px}
 header button{background:#d9efaa;color:#172c24;font-weight:700}
 .secondary{background:#e6eee7;color:#174334}
-.stats,.fields,.filters{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.stats{margin:16px 0}
+.stats,.fields,.filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .stats div,.journal{background:white;border:1px solid #dde5dc;border-radius:18px;padding:clamp(14px,3vw,24px)}
 .stats span,label{color:#405749}
 .stats strong{display:block;font-size:1.8rem;margin-top:4px}
-.filters{grid-template-columns:2fr 1fr;margin:16px 0}
+.filters{grid-template-columns:minmax(0,2fr) minmax(0,1fr);margin:16px 0}
 label{display:grid;gap:6px;font-weight:600;min-width:0}
 input,select,textarea{width:100%;padding:9px;border:1px solid #a5b5a9;border-radius:8px;background:white;color:#172c24}
 textarea{resize:vertical}
@@ -25,7 +54,8 @@ article{border-top:1px solid #dde5dc;padding:14px 0;overflow-wrap:anywhere}
 article h3{margin:0 0 6px}
 article p{margin:4px 0;white-space:pre-wrap}
 article time{color:#405749}
-.actions,footer{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.actions,footer{display:flex;gap:8px;flex-wrap:wrap}
+.actions{margin-top:14px}
 .empty{padding:22px 0;color:#405749}
 dialog{border:1px solid #dde5dc;border-radius:18px;width:min(520px,calc(100% - 24px));max-height:calc(100% - 24px);padding:20px}
 dialog::backdrop{background:#132b23aa}
@@ -33,11 +63,25 @@ dialog h2{margin-bottom:14px}
 #formError,#status{color:#7f3526}
 #formError:not(:empty){margin-top:12px}
 
-#editor,#reminders{margin-bottom:16px}
 #editor h2,#reminders h2{margin-bottom:12px}
 #reminders{background:#fff5d9;border-color:#e5d094}
 #reminderList p{margin:8px 0;overflow-wrap:anywhere}
 #editor input,#editor select,#editor textarea{font-size:16px}
 #expiryPreview,#passwordResult{overflow-wrap:anywhere}
 #passwordResult{margin-top:12px;white-space:pre-wrap}
-@media(max-width:420px){#editor .fields{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+@media (max-width: 420px) {
+  header {
+    gap: 14px;
+    border-radius: 18px;
+  }
+  header button { width: 100%; }
+  .fields, .filters { grid-template-columns: minmax(0, 1fr); }
+  footer button { flex: 1 1 9rem; }
+}
+
+@media (min-width: 960px) {
+  main { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
+  header, .stats, #reminders, footer { grid-column: 1 / -1; }
+  #editor { grid-column: 1; }
+  #journal { grid-column: 2; }
+}
