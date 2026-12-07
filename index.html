@@ -14,65 +14,116 @@
 <script src="./app.js" defer></script>
 </head>
 <body>
+<div class="app-shell">
+<aside class="sidebar">
+<a class="brand" href="#dashboard">
+<img src="./icon-192.png" alt="" width="44" height="44">
+<span><strong>موجيتال</strong><small lang="en">MOJITAL</small></span>
+</a>
+<nav aria-label="التنقل">
+<a href="#dashboard">لوحة التحكم</a>
+<a href="#customers">العملاء</a>
+<a href="#tasks">المهام</a>
+</nav>
+<a id="add" class="button primary" href="#new">＋ إضافة عميل</a>
+<div class="utilities">
+<button id="backup" class="secondary">تنزيل نسخة احتياطية</button>
+<button id="restore" class="secondary">استيراد نسخة</button>
+<button id="install" class="secondary" hidden>تثبيت التطبيق</button>
+<input id="file" type="file" accept=".json,application/json" hidden>
+</div>
+</aside>
 <main>
-<header>
-<div class="brand">
-<img src="./icon-192.png" alt="" width="72" height="72">
-<div>
-<p class="brand-name">شركة موجيتال <bdi lang="en">MOJITAL</bdi></p>
-<h1>دفتر الشغل</h1>
-</div>
-</div>
-<button id="add">+ عميل جديد</button>
-</header>
-<section aria-label="ملخص السجل" class="stats">
-<div><span>المبيعات</span><strong id="sales">٠</strong></div>
-<div><span>المهام المنجزة</span><strong id="done">٠</strong></div>
-</section>
-<section id="reminders" class="journal" aria-labelledby="reminderTitle" hidden>
-<h2 id="reminderTitle">تذكيرات الاشتراكات</h2>
-<div id="reminderList" role="status"></div>
-</section>
-<section class="journal" id="editor">
-<form id="form">
-<h2 id="formTitle">إضافة عميل واشتراك</h2>
-<div class="fields">
-<label>النوع<select name="type"><option value="sale">اشتراك عميل</option><option value="task">مهمة</option></select></label>
-<label><span id="dateLabel">تاريخ التفعيل</span><input name="date" type="date" required></label>
-<label class="wide"><span id="titleLabel">الخدمة</span><input name="title" required maxlength="200"></label>
-<div id="saleFields" class="wide fields">
-<label>اسم العميل<input name="customer" maxlength="200"></label>
-<label>رقم واتساب<input name="whatsapp" type="tel" dir="ltr" maxlength="40" autocomplete="off"></label>
-<label>وقت التفعيل<input name="time" type="time"></label>
-<label>المورّد أو منصة الشراء<input name="supplier" maxlength="200"></label>
-<label>مدة الاشتراك<input name="duration" type="number" value="1" min="1" max="36500" step="1" inputmode="numeric"></label>
-<label>وحدة المدة<select name="unit"><option value="months">شهر</option><option value="years">سنة</option><option value="days">يوم</option></select></label>
-<p id="expiryPreview" class="wide" aria-live="polite"></p>
-<label>إيميل التفعيل<input name="email" type="email" dir="auto" maxlength="254"></label>
-<label>كلمة سر الاشتراك<input name="password" type="password" autocomplete="new-password" maxlength="500"></label>
-<label class="wide" id="protection" hidden>عبارة حماية كلمة السر<input name="passphrase" type="password" autocomplete="new-password" minlength="12" maxlength="200" placeholder="١٢ حرفاً على الأقل"><small>احتفظ بهذه العبارة. ستحتاجها لعرض كلمة السر.</small></label>
-<label>المبلغ<input name="amount" type="number" min="0" step="any" inputmode="decimal"></label>
-<label>العملة<input name="currency" maxlength="20" placeholder="مثلاً USD"></label>
-<label class="wide">مرجع في مدير كلمات المرور<input name="reference" maxlength="200" placeholder="اسم العنصر في مدير كلمات المرور"></label>
-</div>
-<label id="taskFields" hidden>الحالة<select name="state"><option value="open">قيد التنفيذ</option><option value="done">منجزة</option></select></label>
-<label class="wide">ملاحظات<textarea name="notes" rows="3" maxlength="2000"></textarea></label>
-</div>
-<p id="formError" role="alert"></p>
-<div class="actions"><button type="submit">حفظ السجل</button><button type="button" id="cancel" class="secondary">إلغاء</button></div>
-</form>
-</section>
-<section class="journal" id="journal">
-<h2>السجل</h2>
-<div class="filters">
-<label>بحث<input id="search" type="search" placeholder="اسم العميل، الخدمة أو المهمة"></label>
-<label>النوع<select id="filter"><option value="">الكل</option><option value="sale">المبيعات</option><option value="task">المهام</option></select></label>
-</div>
 <p id="status" role="status"></p>
+<section id="dashboard" class="screen" aria-labelledby="dashboardTitle">
+<header class="page-heading"><div><p class="eyebrow">دفتر الشغل</p><h1 id="dashboardTitle">لوحة التحكم</h1></div></header>
+<div class="stats">
+<a class="metric" href="#customers"><span>العملاء</span><strong id="customersCount">—</strong></a>
+<a class="metric" href="#customers"><span>الاشتراكات النشطة</span><strong id="activeCount">—</strong></a>
+<a class="metric warning" href="#reminder-list"><span>تنتهي خلال ٣ أيام</span><strong id="dueCount">—</strong></a>
+<a class="metric" href="#tasks"><span>المهام المنجزة</span><strong id="done">—</strong></a>
+</div>
+<div class="dashboard-grid">
+<section class="panel" id="reminders"><h2>تجديدات قريبة</h2><div id="reminderList"></div></section>
+<section class="panel"><h2>أحدث الاشتراكات</h2><div id="recentList"></div></section>
+</div>
+</section>
+<section id="customers" class="screen" aria-labelledby="customersTitle" hidden>
+<header class="page-heading"><h1 id="customersTitle">العملاء</h1><a class="button primary" href="#new">＋ إضافة عميل</a></header>
+<section class="panel">
+<label>بحث<input id="search" type="search" placeholder="رقم الواتساب أو نوع الاشتراك"></label>
 <div id="records"></div>
 </section>
-<footer><button id="backup" class="secondary">تنزيل نسخة احتياطية</button><button id="restore" class="secondary">استيراد نسخة</button><button id="install" class="secondary" hidden>تثبيت التطبيق</button><input id="file" type="file" accept=".json,application/json" hidden></footer>
+</section>
+<section id="detail" class="screen" aria-labelledby="detailTitle" hidden>
+<a class="back-link" href="#customers">العودة للعملاء</a>
+<div id="detailContent"></div>
+</section>
+<section id="tasks" class="screen" aria-labelledby="tasksTitle" hidden>
+<header class="page-heading"><h1 id="tasksTitle">المهام</h1><a class="button primary" href="#new-task">＋ إضافة مهمة</a></header>
+<div id="taskList" class="panel"></div>
+</section>
+<section id="editor" class="screen" hidden>
+<a id="cancel" class="back-link" href="#customers">إلغاء والعودة</a>
+<header class="page-heading"><h1 id="formTitle">إضافة عميل واشتراك</h1></header>
+<form id="form">
+<input name="type" type="hidden" value="sale">
+<section class="panel">
+<h2 id="entryHeading">العميل والتفعيل</h2>
+<div class="fields">
+<div id="identityFields" class="fields wide">
+<label>رقم واتساب العميل<input name="whatsapp" type="tel" dir="ltr" inputmode="tel" maxlength="40" placeholder="+962…" autocomplete="off"></label>
+<label>نوع الاشتراك<select name="plan" required><option value="shared">اشتراك شهري مشترك</option><option value="private">اشتراك شهري خاص</option><option value="custom">نوع اشتراك مخصص</option></select></label>
+<label id="customPlanField" class="wide" hidden>نوع الاشتراك المخصص<input name="customPlan" maxlength="120"></label>
+</div>
+<label id="serviceField" class="wide"><span id="titleLabel">اسم الخدمة (اختياري)</span><input name="title" maxlength="200"></label>
+<label><span id="dateLabel">تاريخ التفعيل</span><input name="date" type="date" required></label>
+<label id="timeField">وقت التفعيل<input name="time" type="time"></label>
+<label id="taskFields" hidden>الحالة<select name="state"><option value="open">قيد التنفيذ</option><option value="done">منجزة</option></select></label>
+</div>
+</section>
+<div id="saleFields">
+<section class="panel">
+<h2>مدة الاشتراك</h2>
+<div class="fields">
+<label class="wide">طريقة تحديد المدة<select name="term"><option value="duration">عدد أيام أو شهور أو سنين</option><option value="calendar">تاريخ انتهاء من التقويم</option></select></label>
+<div id="durationFields" class="fields wide">
+<label>المدة<input name="duration" type="number" min="1" max="36500" step="1" value="1" inputmode="numeric"></label>
+<label>الوحدة<select name="unit"><option value="days">يوم</option><option value="months" selected>شهر</option><option value="years">سنة</option></select></label>
+</div>
+<label id="endDateField" class="wide" hidden>تاريخ الانتهاء<input name="endDate" type="date"></label>
+<p id="expiryPreview" class="wide preview" aria-live="polite"></p>
+</div>
+</section>
+<section class="panel">
+<h2>المورّد وبيانات الدخول</h2>
+<div class="fields">
+<label>المورّد أو المنصّة<input name="supplier" maxlength="200"></label>
+<label>رابط الموقع أو واتساب المورّد<input name="supplierUrl" type="url" dir="ltr" maxlength="1000" placeholder="https://…"></label>
+<label>إيميل التفعيل<input name="email" type="email" dir="auto" maxlength="254"></label>
+<label>كلمة مرور الاشتراك<input name="password" type="password" autocomplete="new-password" maxlength="500"></label>
+<label class="wide" id="protection" hidden>عبارة حماية كلمة المرور<input name="passphrase" type="password" autocomplete="new-password" minlength="12" maxlength="200"><small>١٢ حرفاً على الأقل. احتفظ بها لعرض الكلمة لاحقاً.</small></label>
+<label class="wide">بيانات إضافية<textarea name="extra" rows="2" maxlength="2000"></textarea></label>
+</div>
+</section>
+<section class="panel">
+<h2>الأسعار والربح</h2>
+<div class="fields">
+<label>المبلغ الإجمالي<input name="amount" type="number" min="0" step="any" inputmode="decimal"></label>
+<label>العملة<input name="currency" maxlength="20" placeholder="مثلاً USD"></label>
+<label>سعر الجملة<input name="wholesale" type="number" min="0" step="any" inputmode="decimal"></label>
+<label>سعر البيع<input name="salePrice" type="number" min="0" step="any" inputmode="decimal"></label>
+<p id="profitPreview" class="wide preview" aria-live="polite"></p>
+</div>
+</section>
+</div>
+<section class="panel"><label>ملاحظات<textarea name="notes" rows="3" maxlength="2000"></textarea></label></section>
+<p id="formError" role="alert"></p>
+<button class="primary" type="submit">حفظ السجل</button>
+</form>
+</section>
 </main>
+</div>
 <dialog id="unlock">
 <form id="unlockForm">
 <h2>عرض كلمة سر الاشتراك</h2>

@@ -2,8 +2,9 @@ const byId = id => document.getElementById(id);
 const storageKey = 'dafter-records-v1';
 const form = byId('form');
 const fields = form.elements;
-const editor = byId('editor');
-const format = new Intl.NumberFormat('ar');
+const format = new Intl.NumberFormat('ar', { maximumFractionDigits: 8 });
+const dayMs = 86400000;
+const plans = { shared: 'اشتراك شهري مشترك', private: 'اشتراك شهري خاص' };
 let records = [];
 let editing;
 let installPrompt;
@@ -36,20 +37,64 @@ function expiration(date, duration, unit) {
   return result.toISOString().slice(0, 10);
 }
 
-function renderReminders() {
-  const today = Date.parse(localDateTime().slice(0, 10));
-  const list = byId('reminderList');
-  list.replaceChildren();
-  for (const record of records) {
-    const end = expiration(record.date, record.duration, record.unit);
-    const days = (Date.parse(end) - today) / 86400000;
-    if (!(days >= 0 && days <= 3)) continue;
-    const remaining = days === 0 ? 'ينتهي اليوم' : days === 1 ? 'باقي يوم واحد' : days === 2 ? 'باقي يومين' : 'باقي ٣ أيام';
-    list.append(element('p', [record.customer, record.title, remaining, end].filter(Boolean).join(' · ')));
-  }
-  byId('reminders').hidden = !list.childElementCount;
+function endDate(record) {
+  return record.endDate || expiration(record.date, record.duration, record.unit);
 }
 
+function timeline(record) {
+  const end = endDate(record);
+  if (!end) return null;
+  const clock = record.time || '00:00';
+  const start = Date.parse(record.date + 'T' + clock + ':00Z');
+  const finish = Date.parse(end + 'T' + clock + ':00Z');
+  const now = Date.parse(localDateTime());
+  if (!(finish > start)) return null;
+  return {
+    end,
+    started: now >= start,
+    ended: now >= finish,
+    consumed: Math.max(0, Math.floor((Math.min(now, finish) - start) / dayMs)),
+    remaining: Math.max(0, Math.ceil((finish - Math.max(now, start)) / dayMs)),
+    total: Math.round((finish - start) / dayMs)
+  };
+}
+
+function phoneKey(phone) {
+  return phone.replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) % 16))
+    .replace(/[^0-9]/g, '').replace(/^00/, '');
+}
+
+function customerKey(record) {
+  const phone = phoneKey(record.whatsapp);
+  return phone ? 'phone-' + phone : 'record-' + record.id;
+}
+
+function customerLabel(record) {
+  return record.whatsapp || 'اشتراك سابق بدون رقم';
+}
+
+function planLabel(record) {
+  return plans[record.plan] || record.customPlan || record.title;
+}
+
+function profit(record) {
+  if (!record.salePrice || !record.wholesale) return '';
+  const value = Number(record.salePrice) - Number(record.wholesale);
+  return Number.isFinite(value) ? format.format(value) : '';
+}
+
+function money(value, currency) {
+  if (!value) return '';
+  return [value, currency].filter(Boolean).join(' ');
+}
+
+function supplierLink(value) {
+  try {
+    const url = new URL(value);
+    if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) return url.href;
+  } catch { /* Empty or invalid URL. */ }
+  return '';
+}
 
 function normalize(value) {
   if (!value || !['sale', 'task'].includes(value.type) ||
@@ -61,7 +106,7 @@ function normalize(value) {
   }
   const { id, type, date, title } = value;
   const record = { id, type, date, title };
-  const keys = type === 'sale' ? ['customer', 'email', 'amount', 'currency', 'reference', 'whatsapp', 'time', 'supplier', 'duration', 'unit'] : ['state'];
+  const keys = type === 'sale' ? ['customer', 'email', 'amount', 'currency', 'reference', 'whatsapp', 'time', 'supplier', 'duration', 'unit', 'plan', 'customPlan', 'endDate', 'supplierUrl', 'extra', 'wholesale', 'salePrice'] : ['state'];
   for (const key of [...keys, 'notes']) {
     record[key] = typeof value[key] === 'string' ? value[key] : '';
   }
@@ -116,127 +161,273 @@ function element(tag, text, className) {
   return node;
 }
 
+function link(text, href, className) {
+  const anchor = element('a', text, className);
+  anchor.href = href;
+  return anchor;
+}
+
+function remainingBadge(record) {
+  const time = timeline(record);
+  if (!time) return element('span', 'المدة غير محددة', 'badge');
+  if (time.ended) return element('span', 'منتهي', 'badge ended');
+  if (!time.started) return element('span', 'لم يبدأ', 'badge');
+  return element('span', 'متبقي ' + format.format(time.remaining) + ' يوم',
+    time.remaining <= 3 ? 'badge soon' : 'badge');
+}
+
+function subscriptionRow(record, subtitle = planLabel(record)) {
+  const row = link('', '#customer/' + encodeURIComponent(customerKey(record)), 'list-row');
+  const label = element('span', '');
+  const phone = element('bdi', customerLabel(record));
+  label.append(phone, element('small', subtitle));
+  row.append(label, remainingBadge(record));
+  return row;
+}
+
+function renderRows(container, rows, emptyMessage) {
+  container.replaceChildren(...(rows.length ? rows : [element('p', emptyMessage, 'empty')]));
+}
+
 function render() {
-  renderReminders();
-  byId('sales').textContent = format.format(records.filter(record => record.type === 'sale').length);
-  byId('done').textContent = format.format(records.filter(record => record.state === 'done').length);
-  const search = byId('search').value.trim().toLowerCase();
-  const filter = byId('filter').value;
-  const visible = records.filter(record =>
-    (!filter || filter === record.type) &&
-    [record.title, record.customer, record.email, record.whatsapp, record.supplier, record.notes, record.date].some(
-      value => value?.toLowerCase().includes(search)
-    )
-  ).sort((a, b) => b.date.localeCompare(a.date));
-  const list = byId('records');
-  list.replaceChildren();
-  if (!visible.length) {
-    list.append(element('p', records.length ? 'ما في سجلات مطابقة للبحث.' : 'ما في سجلات لسه. أضف أول عملية بيع أو مهمة.', 'empty'));
-    return;
+  const sales = records.filter(record => record.type === 'sale')
+    .sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
+  const tasks = records.filter(record => record.type === 'task')
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const groups = new Map();
+  for (const record of sales) {
+    const key = customerKey(record);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(record);
   }
-  for (const record of visible) {
-    const card = element('article', '');
-    const date = element('time', record.date);
-    date.dateTime = record.date;
-    card.append(element('h3', record.customer || record.title), date);
-    const detail = record.type === 'sale'
-      ? [record.customer ? record.title : 'بيع خدمة', record.email, [record.amount, record.currency].filter(Boolean).join(' ')]
-      : ['مهمة', record.state === 'done' ? 'منجزة' : 'قيد التنفيذ'];
-    card.append(element('p', detail.filter(Boolean).join(' · ')));
-    if (record.type === 'sale') {
-      const end = expiration(record.date, record.duration, record.unit);
-      if (record.time) card.append(element('p', 'وقت التفعيل — ' + record.time));
-      if (record.whatsapp) card.append(element('p', 'واتساب — ' + record.whatsapp));
-      if (record.supplier) card.append(element('p', 'مصدر الاشتراك — ' + record.supplier));
-      if (end) {
-        const unit = { days: 'يوم', months: 'شهر', years: 'سنة' }[record.unit];
-        card.append(element('p', 'مدة الاشتراك — ' + format.format(record.duration) + ' ' + unit));
-        card.append(element('p', 'تاريخ الانتهاء — ' + end));
+  const active = sales.filter(record => {
+    const time = timeline(record);
+    return time?.started && !time.ended;
+  });
+  const due = active.filter(record => timeline(record).remaining <= 3)
+    .sort((a, b) => endDate(a).localeCompare(endDate(b)));
+  byId('customersCount').textContent = format.format(groups.size);
+  byId('activeCount').textContent = format.format(active.length);
+  byId('dueCount').textContent = format.format(due.length);
+  byId('done').textContent = format.format(tasks.filter(task => task.state === 'done').length);
+  renderRows(byId('reminderList'), due.map(record => subscriptionRow(record,
+    planLabel(record) + ' · ' + endDate(record))), 'ما في اشتراكات بتنتهي خلال ٣ أيام.');
+  renderRows(byId('recentList'), sales.slice(0, 5).map(record => subscriptionRow(record)), 'أضف أول عميل عشان يظهر اشتراكه هون.');
+
+  const search = byId('search').value.trim().toLowerCase();
+  const phone = phoneKey(search);
+  const rows = [];
+  for (const group of groups.values()) {
+    if (!group.some(record => [record.whatsapp, record.title, planLabel(record), record.supplier]
+      .some(value => value.toLowerCase().includes(search)) || (phone && phoneKey(record.whatsapp).includes(phone)))) continue;
+    const subtitle = group.length === 1 ? planLabel(group[0]) : format.format(group.length) + ' اشتراكات';
+    rows.push(subscriptionRow(group[0], subtitle));
+  }
+  renderRows(byId('records'), rows, search ? 'ما في عملاء مطابقين للبحث.' : 'ما في عملاء مسجلين.');
+  renderRows(byId('taskList'), tasks.map(record => {
+    const row = element('article', '', 'list-row');
+    const info = element('span', '');
+    info.append(element('strong', record.title), element('small', [record.date, record.state === 'done' ? 'منجزة' : 'قيد التنفيذ', record.notes].filter(Boolean).join(' · ')));
+    row.append(info, recordActions(record));
+    return row;
+  }), 'ما في مهام مسجلة.');
+}
+
+function recordActions(record) {
+  const actions = element('div', '', 'actions');
+  const remove = element('button', 'حذف', 'secondary');
+  remove.onclick = async () => {
+    if (!confirm('حذف هذا السجل؟')) return;
+    try {
+      await save(store => store.delete(record.id));
+      if (record.type === 'sale') {
+        if (records.some(item => item.type === 'sale' && customerKey(item) === customerKey(record))) showRoute();
+        else location.hash = '#customers';
       }
+      byId('status').textContent = 'تم حذف السجل.';
+    } catch {
+      byId('status').textContent = 'تعذّر حذف السجل.';
     }
-    if (record.reference) card.append(element('p', 'مرجع كلمة المرور — ' + record.reference));
-    if (record.notes) card.append(element('p', record.notes));
-    const actions = element('div', '', 'actions');
-    const edit = element('button', 'تعديل', 'secondary');
-    edit.onclick = () => openEditor(record);
-    const remove = element('button', 'حذف', 'secondary');
-    remove.onclick = async () => {
-      if (!confirm('حذف هذا السجل؟')) return;
-      try {
-        await save(store => store.delete(record.id));
-        byId('status').textContent = 'تم حذف السجل.';
-      } catch {
-        byId('status').textContent = 'تعذّر حذف السجل.';
-      }
+  };
+  actions.append(link('تعديل', '#edit/' + encodeURIComponent(record.id), 'button secondary'), remove);
+  if (record.secret) {
+    const showPassword = element('button', 'عرض كلمة المرور', 'secondary');
+    showPassword.onclick = () => {
+      unlockedRecord = record;
+      byId('unlock').showModal();
     };
-    actions.append(edit, remove);
-    if (record.secret) {
-      const showPassword = element('button', 'عرض كلمة السر', 'secondary');
-      showPassword.onclick = () => {
-        unlockedRecord = record;
-        byId('unlock').showModal();
-      };
-      actions.append(showPassword);
+    actions.append(showPassword);
+  }
+  return actions;
+}
+
+function renderCustomer(key) {
+  const group = records.filter(record => record.type === 'sale' && customerKey(record) === key)
+    .sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
+  const detail = byId('detailContent');
+  const heading = element('h1', group.length ? customerLabel(group[0]) : 'العميل غير موجود');
+  heading.id = 'detailTitle';
+  heading.dir = 'auto';
+  const header = element('header', '', 'page-heading');
+  header.append(heading);
+  detail.replaceChildren(header);
+  if (group[0]?.whatsapp) {
+    header.append(link('＋ إضافة اشتراك', '#new/' + encodeURIComponent(key), 'button primary'));
+  }
+  for (const record of group) {
+    const card = element('article', '', 'panel detail-card');
+    const facts = element('dl', '', 'facts');
+    const time = timeline(record);
+    const url = supplierLink(record.supplierUrl);
+    const supplier = url ? link(record.supplier || 'فتح رابط المورّد', url) : record.supplier;
+    if (url) {
+      supplier.target = '_blank';
+      supplier.rel = 'noopener noreferrer';
     }
-    card.append(actions);
-    list.append(card);
+    for (const [label, value] of [
+      ['الخدمة', record.title === planLabel(record) ? '' : record.title],
+      ['تاريخ التفعيل', record.date], ['وقت التفعيل', record.time],
+      ['تاريخ الانتهاء', time?.end], ['مدّة الاشتراك', time && format.format(time.total) + ' يوم'],
+      ['المدة المستهلكة', time && format.format(time.consumed) + ' يوم'],
+      ['المورّد أو المنصّة', supplier], ['إيميل التفعيل', record.email],
+      ['مرجع كلمة المرور', record.reference], ['البيانات الإضافية', record.extra],
+      ['المبلغ الإجمالي', money(record.amount, record.currency)],
+      ['سعر الجملة', money(record.wholesale, record.currency)],
+      ['سعر البيع', money(record.salePrice, record.currency)],
+      ['الربح', money(profit(record), record.currency)], ['العملة', record.currency], ['ملاحظات', record.notes]
+    ]) {
+      if (!value) continue;
+      const fact = element('div', '');
+      const description = element('dd', '');
+      description.dir = 'auto';
+      description.append(value);
+      fact.append(element('dt', label), description);
+      facts.append(fact);
+    }
+    card.append(element('h2', planLabel(record)), remainingBadge(record), facts, recordActions(record));
+    detail.append(card);
   }
 }
 
 function updateFields() {
   const sale = fields.type.value === 'sale';
+  const calendar = fields.term.value === 'calendar';
+  const custom = sale && fields.plan.value === 'custom';
   byId('saleFields').hidden = !sale;
+  byId('identityFields').hidden = !sale;
+  byId('timeField').hidden = !sale;
   byId('taskFields').hidden = sale;
-  for (const field of byId('saleFields').querySelectorAll('input,select')) field.disabled = !sale;
-  for (const name of ['customer', 'duration']) fields[name].required = sale;
+  for (const field of form.querySelectorAll('#saleFields input, #saleFields select, #saleFields textarea, #identityFields input, #identityFields select')) {
+    field.disabled = !sale;
+  }
+  fields.time.disabled = !sale;
+  fields.whatsapp.required = sale;
+  fields.title.required = !sale;
   fields.state.disabled = sale;
+  byId('customPlanField').hidden = !custom;
+  fields.customPlan.disabled = !custom;
+  fields.customPlan.required = custom;
+  byId('durationFields').hidden = calendar;
+  byId('endDateField').hidden = !calendar;
+  fields.duration.disabled = !sale || calendar;
+  fields.duration.required = sale && !calendar;
+  fields.unit.disabled = !sale || calendar;
+  fields.endDate.disabled = !sale || !calendar;
+  fields.endDate.required = sale && calendar;
+  fields.endDate.min = fields.date.value;
   const protect = sale && fields.password.value !== '';
   byId('protection').hidden = !protect;
   fields.passphrase.disabled = !protect;
   fields.passphrase.required = protect;
-  byId('titleLabel').textContent = sale ? 'الخدمة أو الاشتراك' : 'عنوان المهمة';
+  byId('titleLabel').textContent = sale ? 'اسم الخدمة (اختياري)' : 'عنوان المهمة';
   byId('dateLabel').textContent = sale ? 'تاريخ التفعيل' : 'تاريخ المهمة';
-  byId('formTitle').textContent = editing ? 'تعديل السجل' : sale ? 'إضافة عميل واشتراك' : 'إضافة مهمة';
-  const end = sale && expiration(fields.date.value, fields.duration.value, fields.unit.value);
-  byId('expiryPreview').textContent = end ? 'تاريخ الانتهاء — ' + end : '';
+  const end = sale && endDate({
+    date: fields.date.value, endDate: calendar ? fields.endDate.value : '',
+    duration: calendar ? '' : fields.duration.value, unit: fields.unit.value
+  });
+  byId('expiryPreview').textContent = end && end > fields.date.value ? 'ينتهي في ' + end : '';
+  const margin = profit({ salePrice: fields.salePrice.value, wholesale: fields.wholesale.value });
+  byId('profitPreview').textContent = margin ? 'الربح = ' + money(margin, fields.currency.value.trim()) : '';
 }
 
-function openEditor(record, focus = true) {
+function openEditor(record, type, groupKey) {
   editing = record;
   form.reset();
   const now = localDateTime();
+  fields.type.value = type;
   fields.date.value = now.slice(0, 10);
   fields.time.value = now.slice(11, 16);
   if (record) {
     for (const [name, value] of Object.entries(record)) {
-      if (fields.namedItem(name)) fields[name].value = value;
+      if (fields.namedItem(name) && value !== '') fields[name].value = value;
     }
-    if (record.type === 'sale' && !record.duration) {
-      fields.duration.value = '1';
-      fields.unit.value = 'months';
+    if (record.type === 'sale') {
+      fields.term.value = record.endDate ? 'calendar' : 'duration';
+      if (!record.plan) {
+        fields.plan.value = 'custom';
+        fields.customPlan.value = record.title;
+      }
     }
+  } else if (groupKey) {
+    fields.whatsapp.value = records.find(item => item.type === 'sale' && customerKey(item) === groupKey)?.whatsapp || '';
   }
-  fields.password.placeholder = record?.secret ? 'اتركها فاضية للاحتفاظ بكلمة السر الحالية' : '';
+  byId('entryHeading').textContent = type === 'sale' ? 'العميل والتفعيل' : 'بيانات المهمة';
+  byId('formTitle').textContent = record ? 'تعديل السجل' : type === 'task' ? 'إضافة مهمة' : groupKey ? 'إضافة اشتراك' : 'إضافة عميل واشتراك';
+  byId('cancel').href = type === 'task' ? '#tasks' : record || groupKey ? '#customer/' + encodeURIComponent(groupKey || customerKey(record)) : '#customers';
+  fields.password.placeholder = record?.secret ? 'اتركها فاضية للاحتفاظ بكلمة المرور الحالية' : '';
   byId('formError').textContent = '';
   updateFields();
-  if (focus) {
-    editor.scrollIntoView({ block: 'start' });
-    (fields.type.value === 'sale' ? fields.customer : fields.title).focus({ preventScroll: true });
+}
+
+function showRoute({ initializeEditor = false } = {}) {
+  const [route, encoded] = location.hash.slice(1).split('/');
+  let id;
+  try { id = decodeURIComponent(encoded || ''); } catch { id = ''; }
+  const record = route === 'edit' && records.find(item => item.id === id);
+  let screen = 'dashboard';
+  if (route === 'customers' || route === 'tasks') screen = route;
+  if (route === 'customer') screen = 'detail';
+  if (route === 'new' || route === 'new-task' || record) {
+    screen = 'editor';
+    if (initializeEditor) openEditor(record || undefined, record?.type || (route === 'new-task' ? 'task' : 'sale'), route === 'new' ? id : '');
+  }
+  for (const section of document.querySelectorAll('.screen')) section.hidden = section.id !== screen;
+  if (screen === 'detail') renderCustomer(id);
+  const nav = screen === 'detail' || (screen === 'editor' && fields.type.value === 'sale') ? 'customers'
+    : screen === 'editor' ? 'tasks' : screen;
+  for (const anchor of document.querySelectorAll('nav a')) {
+    if (anchor.hash === '#' + nav) anchor.setAttribute('aria-current', 'page');
+    else anchor.removeAttribute('aria-current');
+  }
+  if (initializeEditor) {
+    window.scrollTo(0, 0);
+    if (route === 'reminder-list') byId('reminders').scrollIntoView({ block: 'start' });
   }
 }
 
-byId('add').onclick = () => openEditor();
-byId('cancel').onclick = () => openEditor(undefined, false);
+window.addEventListener('hashchange', () => showRoute({ initializeEditor: true }));
 form.addEventListener('input', updateFields);
 form.onsubmit = async event => {
   event.preventDefault();
   const submit = event.submitter || form.querySelector('[type=submit]');
   if (submit.disabled) return;
   const current = editing;
+  const route = location.hash;
   const { password, passphrase, ...data } = Object.fromEntries(new FormData(form));
   for (const key of Object.keys(data)) data[key] = data[key].trim();
-  if (!data.title || (data.type === 'sale' && (!data.customer || !expiration(data.date, data.duration, data.unit)))) {
-    byId('formError').textContent = 'راجع اسم العميل والخدمة وتاريخ التفعيل ومدّة الاشتراك.';
+  if (data.type === 'sale') {
+    const end = endDate(data);
+    if (phoneKey(data.whatsapp).length < 7 || !end || end <= data.date ||
+        (data.plan === 'custom' && !data.customPlan) || (data.supplierUrl && !supplierLink(data.supplierUrl))) {
+      byId('formError').textContent = 'راجع رقم الواتساب ونوع الاشتراك ومدّته. اكتب رابط المورّد بصيغة https:// عند إضافته.';
+      return;
+    }
+    data.title ||= planLabel(data);
+    data.whatsapp = data.whatsapp.replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) % 16));
+    delete data.term;
+  }
+  if (!data.title) {
+    byId('formError').textContent = 'اكتب عنوان المهمة.';
     return;
   }
   const protection = passphrase?.normalize('NFC');
@@ -247,11 +438,12 @@ form.onsubmit = async event => {
   submit.disabled = true;
   try {
     const secret = password ? await encryptPassword(password, protection) : current?.secret;
-    const record = normalize({ ...data, secret, id: current?.id ?? crypto.randomUUID() });
+    const record = normalize({ ...data, secret, customer: current?.customer, reference: current?.reference, id: current?.id ?? crypto.randomUUID() });
     await save(store => store.put(record));
-    byId('status').textContent = 'تم حفظ السجل.';
-    if (editing === current) openEditor(undefined, false);
-    byId('status').scrollIntoView({ block: 'nearest' });
+    if (location.hash === route) {
+      byId('status').textContent = 'تم حفظ السجل.';
+      location.hash = record.type === 'task' ? '#tasks' : '#customer/' + encodeURIComponent(customerKey(record));
+    }
   } catch {
     byId('formError').textContent = 'تعذّر حفظ السجل. تأكد من فتح التطبيق عبر الرابط الآمن.';
   } finally {
@@ -284,7 +476,6 @@ unlockForm.onsubmit = async event => {
 };
 
 byId('search').oninput = render;
-byId('filter').onchange = render;
 byId('backup').onclick = () => {
   const blob = new Blob([JSON.stringify({ version: 1, records }, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
@@ -335,15 +526,20 @@ byId('install').onclick = async () => {
 };
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(console.error);
-openEditor(undefined, false);
+showRoute({ initializeEditor: true });
 openDatabase().then(async connection => {
   database = connection;
   records = await recordTransaction('readonly');
   render();
+  showRoute({ initializeEditor: location.hash.startsWith('#edit/') || location.hash.startsWith('#new/') });
 }).catch(() => {
   byId('status').textContent = 'تعذّر فتح قاعدة البيانات المحلية. تأكد من سماح المتصفح بالتخزين.';
 });
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) renderReminders();
+  if (!document.hidden) refreshCounts();
 });
-setInterval(renderReminders, 60000);
+function refreshCounts() {
+  render();
+  if (location.hash.startsWith('#customer/')) showRoute();
+}
+setInterval(refreshCounts, 60000);
