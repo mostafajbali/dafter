@@ -8,17 +8,51 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link rel="stylesheet" href="./style.css">
+<script src="./secrets.js" defer></script>
 <script src="./app.js" defer></script>
 </head>
 <body>
 <main>
 <header>
 <div><h1>دفتر الشغل</h1><p>مهامك اليومية ومبيعاتك في مكان واحد</p></div>
-<button id="add">+ سجل جديد</button>
+<button id="add">+ عميل جديد</button>
 </header>
 <section aria-label="ملخص السجل" class="stats">
 <div><span>المبيعات</span><strong id="sales">٠</strong></div>
 <div><span>المهام المنجزة</span><strong id="done">٠</strong></div>
+</section>
+<section id="reminders" class="journal" aria-labelledby="reminderTitle" hidden>
+<h2 id="reminderTitle">تذكيرات الاشتراكات</h2>
+<div id="reminderList" role="status"></div>
+</section>
+<section class="journal" id="editor">
+<form id="form">
+<h2 id="formTitle">إضافة عميل واشتراك</h2>
+<div class="fields">
+<label>النوع<select name="type"><option value="sale">اشتراك عميل</option><option value="task">مهمة</option></select></label>
+<label><span id="dateLabel">تاريخ التفعيل</span><input name="date" type="date" required></label>
+<label class="wide"><span id="titleLabel">الخدمة</span><input name="title" required maxlength="200"></label>
+<div id="saleFields" class="wide fields">
+<label>اسم العميل<input name="customer" maxlength="200"></label>
+<label>رقم واتساب<input name="whatsapp" type="tel" dir="ltr" maxlength="40" autocomplete="off"></label>
+<label>وقت التفعيل<input name="time" type="time"></label>
+<label>المورّد أو منصة الشراء<input name="supplier" maxlength="200"></label>
+<label>مدة الاشتراك<input name="duration" type="number" value="1" min="1" max="36500" step="1" inputmode="numeric"></label>
+<label>وحدة المدة<select name="unit"><option value="months">شهر</option><option value="years">سنة</option><option value="days">يوم</option></select></label>
+<p id="expiryPreview" class="wide" aria-live="polite"></p>
+<label>إيميل التفعيل<input name="email" type="email" dir="auto" maxlength="254"></label>
+<label>كلمة سر الاشتراك<input name="password" type="password" autocomplete="new-password" maxlength="500"></label>
+<label class="wide" id="protection" hidden>عبارة حماية كلمة السر<input name="passphrase" type="password" autocomplete="new-password" minlength="12" maxlength="200" placeholder="١٢ حرفاً على الأقل"><small>احتفظ بهذه العبارة. ستحتاجها لعرض كلمة السر.</small></label>
+<label>المبلغ<input name="amount" type="number" min="0" step="any" inputmode="decimal"></label>
+<label>العملة<input name="currency" maxlength="20" placeholder="مثلاً USD"></label>
+<label class="wide">مرجع في مدير كلمات المرور<input name="reference" maxlength="200" placeholder="اسم العنصر في مدير كلمات المرور"></label>
+</div>
+<label id="taskFields" hidden>الحالة<select name="state"><option value="open">قيد التنفيذ</option><option value="done">منجزة</option></select></label>
+<label class="wide">ملاحظات<textarea name="notes" rows="3" maxlength="2000"></textarea></label>
+</div>
+<p id="formError" role="alert"></p>
+<div class="actions"><button type="submit">حفظ السجل</button><button type="button" id="cancel" class="secondary">إلغاء</button></div>
+</form>
 </section>
 <section class="journal">
 <h2>السجل</h2>
@@ -31,26 +65,14 @@
 </section>
 <footer><button id="backup" class="secondary">تنزيل نسخة احتياطية</button><button id="restore" class="secondary">استيراد نسخة</button><button id="install" class="secondary" hidden>تثبيت التطبيق</button><input id="file" type="file" accept=".json,application/json" hidden></footer>
 </main>
-<dialog id="editor">
-<form id="form">
-<h2 id="formTitle">سجل جديد</h2>
-<div class="fields">
-<label>النوع<select name="type"><option value="sale">بيع خدمة</option><option value="task">مهمة</option></select></label>
-<label>التاريخ<input name="date" type="date" required></label>
-<label class="wide"><span id="titleLabel">الخدمة</span><input name="title" required maxlength="200"></label>
-<div id="saleFields" class="wide fields">
-<label>اسم العميل<input name="customer" maxlength="200"></label>
-<label>البريد الإلكتروني<input name="email" type="email" dir="auto" maxlength="254"></label>
-<label>المبلغ<input name="amount" type="number" min="0" step="any" inputmode="decimal"></label>
-<label>العملة<input name="currency" maxlength="20" placeholder="مثلاً USD"></label>
-<label class="wide">مرجع في مدير كلمات المرور<input name="reference" maxlength="200" placeholder="اسم العنصر في مدير كلمات المرور"></label>
-</div>
-<label id="taskFields" hidden>الحالة<select name="state"><option value="open">قيد التنفيذ</option><option value="done">منجزة</option></select></label>
-<label class="wide">ملاحظات<textarea name="notes" rows="3" maxlength="2000"></textarea></label>
-</div>
-<p id="formError" role="alert"></p>
-<div class="actions"><button type="submit">حفظ السجل</button><button type="button" id="cancel" class="secondary">إلغاء</button></div>
+<dialog id="unlock">
+<form id="unlockForm">
+<h2>عرض كلمة سر الاشتراك</h2>
+<label>عبارة الحماية<input type="password" name="passphrase" required autocomplete="off"></label>
+<p id="passwordResult" role="status" dir="auto"></p>
+<div class="actions"><button>عرض</button><button id="closeUnlock" class="secondary" type="button">إغلاق</button></div>
 </form>
 </dialog>
+
 </body>
 </html>

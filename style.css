@@ -32,3 +32,12 @@ dialog::backdrop{background:#132b23aa}
 dialog h2{margin-bottom:14px}
 #formError,#status{color:#7f3526}
 #formError:not(:empty){margin-top:12px}
+
+#editor,#reminders{margin-bottom:16px}
+#editor h2,#reminders h2{margin-bottom:12px}
+#reminders{background:#fff5d9;border-color:#e5d094}
+#reminderList p{margin:8px 0;overflow-wrap:anywhere}
+#editor input,#editor select,#editor textarea{font-size:16px}
+#expiryPreview,#passwordResult{overflow-wrap:anywhere}
+#passwordResult{margin-top:12px;white-space:pre-wrap}
+@media(max-width:420px){#editor .fields{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
