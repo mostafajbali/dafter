@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#133d32">
+<title>دفتر الشغل</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<link rel="stylesheet" href="./style.css">
+<script src="./app.js" defer></script>
+</head>
+<body>
+<main>
+<header>
+<div><h1>دفتر الشغل</h1><p>مهامك اليومية ومبيعاتك في مكان واحد</p></div>
+<button id="add">+ سجل جديد</button>
+</header>
+<section aria-label="ملخص السجل" class="stats">
+<div><span>المبيعات</span><strong id="sales">٠</strong></div>
+<div><span>المهام المنجزة</span><strong id="done">٠</strong></div>
+</section>
+<section class="journal">
+<h2>السجل</h2>
+<div class="filters">
+<label>بحث<input id="search" type="search" placeholder="اسم العميل، الخدمة أو المهمة"></label>
+<label>النوع<select id="filter"><option value="">الكل</option><option value="sale">المبيعات</option><option value="task">المهام</option></select></label>
+</div>
+<p id="status" role="status"></p>
+<div id="records"></div>
+</section>
+<footer><button id="backup" class="secondary">تنزيل نسخة احتياطية</button><button id="restore" class="secondary">استيراد نسخة</button><button id="install" class="secondary" hidden>تثبيت التطبيق</button><input id="file" type="file" accept=".json,application/json" hidden></footer>
+</main>
+<dialog id="editor">
+<form id="form">
+<h2 id="formTitle">سجل جديد</h2>
+<div class="fields">
+<label>النوع<select name="type"><option value="sale">بيع خدمة</option><option value="task">مهمة</option></select></label>
+<label>التاريخ<input name="date" type="date" required></label>
+<label class="wide"><span id="titleLabel">الخدمة</span><input name="title" required maxlength="200"></label>
+<div id="saleFields" class="wide fields">
+<label>اسم العميل<input name="customer" maxlength="200"></label>
+<label>البريد الإلكتروني<input name="email" type="email" dir="auto" maxlength="254"></label>
+<label>المبلغ<input name="amount" type="number" min="0" step="any" inputmode="decimal"></label>
+<label>العملة<input name="currency" maxlength="20" placeholder="مثلاً USD"></label>
+<label class="wide">مرجع في مدير كلمات المرور<input name="reference" maxlength="200" placeholder="اسم العنصر في مدير كلمات المرور"></label>
+</div>
+<label id="taskFields" hidden>الحالة<select name="state"><option value="open">قيد التنفيذ</option><option value="done">منجزة</option></select></label>
+<label class="wide">ملاحظات<textarea name="notes" rows="3" maxlength="2000"></textarea></label>
+</div>
+<p id="formError" role="alert"></p>
+<div class="actions"><button type="submit">حفظ السجل</button><button type="button" id="cancel" class="secondary">إلغاء</button></div>
+</form>
+</dialog>
+</body>
+</html>
