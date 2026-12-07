@@ -131,3 +131,21 @@ dd { white-space: pre-wrap; }
   .profit-card.cumulative { grid-column: 1 / -1; }
   .pricing-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.follow-up-row { padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.follow-up-row:last-child { border-bottom: 0; }
+.follow-up-row .list-row { border-bottom: 0; }
+.follow-up-row .actions { margin-top: 0; }
+#reminders h3, #paymentSummary + h3 { font-size: .95rem; color: var(--muted); margin-top: 14px; }
+.financial-row { align-items: flex-start; flex-direction: column; }
+.financial-row .facts { width: 100%; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); }
+.financial-row .facts > div { border-top: 0; }
+.report-note, .sale-date { margin-bottom: 12px; }
+.report-note { margin-top: 12px; color: var(--muted); }
+dialog { max-width: min(480px, calc(100% - 24px)); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+dialog::backdrop { background: #132d24a6; }
+#backupError:not(:empty) { margin-top: 8px; color: #623f18; }
+@media (max-width: 700px) {
+  .sidebar nav { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .sidebar nav a { font-size: .88rem; padding-inline: 2px; }
+}

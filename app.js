@@ -7,6 +7,7 @@ const dayMs = 86400000;
 const plans = { shared: 'اشتراك شهري مشترك', private: 'اشتراك شهري خاص' };
 let records = [];
 let editing;
+let renewalSource;
 let installPrompt;
 let database;
 
@@ -87,6 +88,77 @@ function money(value, currency) {
   return [typeof value === 'number' ? format.format(value) : value, currency].filter(Boolean).join(' ');
 }
 
+function salesDate(record) {
+  return record.saleDate || record.date;
+}
+
+function priceField(value) {
+  if (value === '') return null;
+  const amount = Number(value);
+  return Number.isFinite(amount) && amount >= 0 ? amount : null;
+}
+
+function payment(record) {
+  const total = priceField(record.amount || record.salePrice);
+  const paid = priceField(record.paid);
+  if (total === null || paid === null) return null;
+  return { total, paid, due: Math.max(0, total - paid) };
+}
+
+function financialTotals(sales) {
+  const totals = new Map();
+  for (const record of sales) {
+    const currency = record.currency.trim().toUpperCase();
+    const row = totals.get(currency) || { count: 0, sales: 0, cost: 0, profit: 0, paid: 0, due: 0, tracked: 0, withProfit: 0 };
+    const margin = profit(record);
+    const amounts = payment(record);
+    row.count++;
+    row.sales += priceField(record.salePrice) ?? 0;
+    row.cost += priceField(record.wholesale) ?? 0;
+    if (margin !== null) {
+      row.profit += margin;
+      row.withProfit++;
+    }
+    if (amounts) {
+      row.paid += amounts.paid;
+      row.due += amounts.due;
+      row.tracked++;
+    }
+    totals.set(currency, row);
+  }
+  return totals;
+}
+
+function summaryCard(currency, facts) {
+  const card = element('article', '', 'list-row financial-row');
+  card.append(element('strong', currency || 'بدون عملة'));
+  const list = element('dl', '', 'facts');
+  for (const [label, value] of facts) {
+    const fact = element('div', '');
+    fact.append(element('dt', label), element('dd', value === null ? '—' : format.format(value)));
+    list.append(fact);
+  }
+  card.append(list);
+  return card;
+}
+
+function renderReports(sales) {
+  const from = byId('reportFrom').value;
+  const to = byId('reportTo').value;
+  const container = byId('reportResults');
+  if (from && to && from > to) {
+    renderRows(container, [], 'تاريخ البداية لازم يكون قبل تاريخ النهاية.');
+    return;
+  }
+  const selected = sales.filter(record => (!from || salesDate(record) >= from) && (!to || salesDate(record) <= to));
+  const rows = Array.from(financialTotals(selected), ([currency, row]) => summaryCard(currency, [
+    ['العمليات', row.count], ['المبيعات', row.sales], ['تكلفة الشراء', row.cost],
+    ['الربح', row.withProfit ? row.profit : null], ['المقبوض', row.tracked ? row.paid : null],
+    ['المتبقي', row.tracked ? row.due : null]
+  ]));
+  renderRows(container, rows, 'ما في عمليات بيع ضمن الفترة.');
+}
+
 function renderProfits(sales) {
   const today = localDateTime().slice(0, 10);
   const month = today.slice(0, 7);
@@ -95,11 +167,12 @@ function renderProfits(sales) {
 
   for (const record of sales) {
     const margin = profit(record);
-    if (record.date > today || margin === null) continue;
+    const date = salesDate(record);
+    if (date > today || margin === null) continue;
     const currency = record.currency.trim().toUpperCase();
     add(periods.profitTotal, currency, margin);
-    if (record.date.startsWith(month)) add(periods.profitMonth, currency, margin);
-    if (record.date === today) add(periods.profitDay, currency, margin);
+    if (date.startsWith(month)) add(periods.profitMonth, currency, margin);
+    if (date === today) add(periods.profitDay, currency, margin);
   }
 
   byId('profitDayPeriod').textContent = today;
@@ -144,7 +217,7 @@ function normalize(value) {
   }
   const { id, type, date, title } = value;
   const record = { id, type, date, title };
-  const keys = type === 'sale' ? ['customer', 'email', 'amount', 'currency', 'reference', 'whatsapp', 'time', 'supplier', 'duration', 'unit', 'plan', 'customPlan', 'endDate', 'supplierUrl', 'extra', 'wholesale', 'salePrice', 'password'] : ['state'];
+  const keys = type === 'sale' ? ['customer', 'email', 'amount', 'currency', 'reference', 'whatsapp', 'time', 'supplier', 'duration', 'unit', 'plan', 'customPlan', 'endDate', 'supplierUrl', 'extra', 'wholesale', 'salePrice', 'password', 'saleDate', 'paid', 'renewedFrom'] : ['state'];
   for (const key of [...keys, 'notes']) {
     record[key] = typeof value[key] === 'string' ? value[key] : '';
   }
@@ -223,6 +296,43 @@ function subscriptionRow(record, subtitle = planLabel(record)) {
   return row;
 }
 
+function reminderAction(record) {
+  const phone = phoneKey(record.whatsapp);
+  const button = element('button', 'رسالة واتساب', 'secondary');
+  if (!phone) return null;
+  button.onclick = () => {
+    let recipient = phone;
+    if (!/^(?:\+|00)/.test(record.whatsapp)) {
+      const input = prompt('تأكد من رقم واتساب الدولي مع رمز الدولة.', record.whatsapp);
+      if (!input) return;
+      recipient = phoneKey(input);
+      if (!/^(?:\+|00)/.test(input.trim()) || !/^[1-9]\d{6,14}$/.test(recipient)) {
+        byId('status').textContent = 'اكتب رقم واتساب بصيغة دولية تبدأ بـ + أو 00.';
+        return;
+      }
+    }
+    if (!/^[1-9]\d{6,14}$/.test(recipient)) {
+      byId('status').textContent = 'راجع رقم واتساب الدولي.';
+      return;
+    }
+    const message = 'مرحباً، معك موجيتال. اشتراكك (' + planLabel(record) + ') ' +
+      (timeline(record)?.ended ? 'انتهى بتاريخ ' : 'ينتهي بتاريخ ') + endDate(record) +
+      '. إذا بتحب تجدّده تواصل معنا.';
+    window.open('https://wa.me/' + recipient + '?text=' + encodeURIComponent(message), '_blank', 'noopener,noreferrer');
+  };
+  return button;
+}
+
+function followUpRow(record) {
+  const row = element('article', '', 'follow-up-row');
+  const actions = element('div', '', 'actions');
+  actions.append(link('جدّد الاشتراك', '#renew/' + encodeURIComponent(record.id), 'button secondary'));
+  const message = reminderAction(record);
+  if (message) actions.append(message);
+  row.append(subscriptionRow(record, planLabel(record) + ' · ' + endDate(record)), actions);
+  return row;
+}
+
 function renderRows(container, rows, emptyMessage) {
   container.replaceChildren(...(rows.length ? rows : [element('p', emptyMessage, 'empty')]));
 }
@@ -233,6 +343,7 @@ function render() {
   const tasks = records.filter(record => record.type === 'task')
     .sort((a, b) => b.date.localeCompare(a.date));
   renderProfits(sales);
+  renderReports(sales);
   const groups = new Map();
   for (const record of sales) {
     const key = customerKey(record);
@@ -247,10 +358,23 @@ function render() {
     .sort((a, b) => endDate(a).localeCompare(endDate(b)));
   byId('customersCount').textContent = format.format(groups.size);
   byId('activeCount').textContent = format.format(active.length);
-  byId('dueCount').textContent = format.format(due.length);
   byId('done').textContent = format.format(tasks.filter(task => task.state === 'done').length);
-  renderRows(byId('reminderList'), due.map(record => subscriptionRow(record,
-    planLabel(record) + ' · ' + endDate(record))), 'ما في اشتراكات بتنتهي خلال ٣ أيام.');
+  const renewed = new Set(sales.map(record => record.renewedFrom).filter(Boolean));
+  const pending = due.filter(record => !renewed.has(record.id));
+  byId('dueCount').textContent = format.format(pending.length);
+  const today = localDateTime().slice(0, 10);
+  renderRows(byId('dueToday'), pending.filter(record => endDate(record) === today).map(followUpRow), 'ما في تجديدات اليوم.');
+  renderRows(byId('reminderList'), pending.filter(record => endDate(record) !== today).map(followUpRow), 'ما في تجديدات قريبة.');
+  renderRows(byId('expiredList'), sales.filter(record => timeline(record)?.ended && !renewed.has(record.id)).map(followUpRow), 'ما في اشتراكات منتهية بانتظار التجديد.');
+  const balances = Array.from(financialTotals(sales), ([currency, row]) => row.tracked ?
+    summaryCard(currency, [['المقبوض', row.paid], ['المتبقي', row.due]]) : null).filter(Boolean);
+  renderRows(byId('paymentSummary'), balances, 'ما في دفعات مسجّلة.');
+  renderRows(byId('paymentList'), sales.filter(record => payment(record)?.due > 0).map(record => {
+    const row = element('article', '', 'follow-up-row');
+    row.append(subscriptionRow(record, 'المتبقي ' + money(payment(record).due, record.currency)),
+      link('تسجيل دفعة', '#edit/' + encodeURIComponent(record.id), 'button secondary'));
+    return row;
+  }), 'ما في دفعات مستحقة مسجّلة.');
   renderRows(byId('recentList'), sales.slice(0, 5).map(record => subscriptionRow(record)), 'أضف أول عميل عشان يظهر اشتراكه هون.');
 
   const search = byId('search').value.trim().toLowerCase();
@@ -289,6 +413,13 @@ function recordActions(record) {
     }
   };
   actions.append(link('تعديل', '#edit/' + encodeURIComponent(record.id), 'button secondary'), remove);
+  if (record.type === 'sale') {
+    actions.append(link('جدّد الاشتراك', '#renew/' + encodeURIComponent(record.id), 'button primary'));
+    if (endDate(record)) {
+      const message = reminderAction(record);
+      if (message) actions.append(message);
+    }
+  }
   return actions;
 }
 
@@ -323,7 +454,7 @@ function renderCustomer(key) {
     }
     for (const [label, value] of [
       ['الخدمة', record.title === planLabel(record) ? '' : record.title],
-      ['تاريخ التفعيل', record.date], ['وقت التفعيل', record.time],
+      ['تاريخ البيع', salesDate(record)], ['تاريخ التفعيل', record.date], ['وقت التفعيل', record.time],
       ['تاريخ الانتهاء', time?.end], ['مدّة الاشتراك', time && format.format(time.total) + ' يوم'],
       ['المدة المستهلكة', time && format.format(time.consumed) + ' يوم'],
       ['المورّد أو المنصّة', supplier], ['إيميل التفعيل', record.email],
@@ -332,7 +463,10 @@ function renderCustomer(key) {
       ['سعر الشراء من المورّد (جملة)', money(record.wholesale, record.currency)], ['العملة', record.currency],
       ['سعر البيع', money(record.salePrice, record.currency)],
       ['الربح', money(profit(record), record.currency)],
-      ['المبلغ الإجمالي', money(record.amount, record.currency)]
+      ['المبلغ الإجمالي', money(record.amount, record.currency)],
+      ['المبلغ المقبوض', money(payment(record)?.paid ?? null, record.currency)],
+      ['المبلغ المتبقي', money(payment(record)?.due ?? null, record.currency)],
+      ['حالة الدفع', payment(record) ? payment(record).due <= 0 ? 'مدفوع' : payment(record).paid > 0 ? 'مدفوع جزئياً' : 'غير مدفوع' : 'دفعة غير مسجّلة']
     ]) {
       if (!value) continue;
       const fact = element('div', '');
@@ -360,6 +494,7 @@ function updateFields() {
   }
   fields.time.disabled = !sale;
   fields.whatsapp.required = sale;
+  fields.saleDate.required = sale;
   fields.title.required = !sale;
   fields.state.disabled = sale;
   byId('customPlanField').hidden = !custom;
@@ -382,20 +517,25 @@ function updateFields() {
   byId('expiryPreview').textContent = end && end > fields.date.value ? 'ينتهي في ' + end : '';
   const margin = profit({ salePrice: fields.salePrice.value, wholesale: fields.wholesale.value });
   byId('profitPreview').textContent = money(margin, fields.currency.value.trim()) || '—';
+  const amounts = payment({ amount: fields.amount.value, salePrice: fields.salePrice.value, paid: fields.paid.value });
+  byId('duePreview').textContent = amounts ? money(amounts.due, fields.currency.value.trim()) : '—';
 }
 
-function openEditor(record, type, groupKey) {
-  editing = record;
+function openEditor(record, type, groupKey, renewal) {
+  editing = renewal ? undefined : record;
+  renewalSource = renewal ? record : undefined;
   form.reset();
   const now = localDateTime();
   fields.type.value = type;
   fields.date.value = now.slice(0, 10);
   fields.time.value = now.slice(11, 16);
+  fields.saleDate.value = now.slice(0, 10);
   if (record) {
     for (const [name, value] of Object.entries(record)) {
       if (fields.namedItem(name) && value !== '') fields[name].value = value;
     }
     if (record.type === 'sale') {
+      fields.saleDate.value = salesDate(record);
       fields.term.value = record.endDate ? 'calendar' : 'duration';
       if (!record.plan) {
         fields.plan.value = 'custom';
@@ -405,8 +545,24 @@ function openEditor(record, type, groupKey) {
   } else if (groupKey) {
     fields.whatsapp.value = records.find(item => item.type === 'sale' && customerKey(item) === groupKey)?.whatsapp || '';
   }
+  if (renewal) {
+    const finish = endDate(record);
+    const next = finish && finish + 'T' + (record.time || '00:00');
+    const start = next && next > now.slice(0, 16) ? next : now.slice(0, 16);
+    fields.date.value = start.slice(0, 10);
+    fields.time.value = start.slice(11, 16);
+    fields.saleDate.value = now.slice(0, 10);
+    fields.paid.value = '';
+    if (record.endDate) {
+      const days = (Date.parse(record.endDate) - Date.parse(record.date)) / dayMs;
+      fields.term.value = 'duration';
+      fields.duration.value = Number.isFinite(days) && days > 0 ? days : 1;
+      fields.unit.value = 'days';
+      fields.endDate.value = '';
+    }
+  }
   byId('entryHeading').textContent = type === 'sale' ? 'العميل والتفعيل' : 'بيانات المهمة';
-  byId('formTitle').textContent = record ? 'تعديل السجل' : type === 'task' ? 'إضافة مهمة' : groupKey ? 'إضافة اشتراك' : 'إضافة عميل واشتراك';
+  byId('formTitle').textContent = renewal ? 'تجديد الاشتراك' : record ? 'تعديل السجل' : type === 'task' ? 'إضافة مهمة' : groupKey ? 'إضافة اشتراك' : 'إضافة عميل واشتراك';
   byId('cancel').href = type === 'task' ? '#tasks' : record || groupKey ? '#customer/' + encodeURIComponent(groupKey || customerKey(record)) : '#customers';
   byId('legacyPasswordHint').hidden = !record?.secret;
   byId('formError').textContent = '';
@@ -417,13 +573,13 @@ function showRoute({ initializeEditor = false } = {}) {
   const [route, encoded] = location.hash.slice(1).split('/');
   let id;
   try { id = decodeURIComponent(encoded || ''); } catch { id = ''; }
-  const record = route === 'edit' && records.find(item => item.id === id);
+  const record = (route === 'edit' || route === 'renew') && records.find(item => item.id === id);
   let screen = 'dashboard';
-  if (route === 'customers' || route === 'tasks') screen = route;
+  if (route === 'customers' || route === 'tasks' || route === 'reports') screen = route;
   if (route === 'customer') screen = 'detail';
   if (route === 'new' || route === 'new-task' || record) {
     screen = 'editor';
-    if (initializeEditor) openEditor(record || undefined, record?.type || (route === 'new-task' ? 'task' : 'sale'), route === 'new' ? id : '');
+    if (initializeEditor) openEditor(record || undefined, record?.type || (route === 'new-task' ? 'task' : 'sale'), route === 'new' ? id : '', route === 'renew');
   }
   for (const section of document.querySelectorAll('.screen')) section.hidden = section.id !== screen;
   if (screen === 'detail') renderCustomer(id);
@@ -446,6 +602,7 @@ form.onsubmit = async event => {
   const submit = event.submitter || form.querySelector('[type=submit]');
   if (submit.disabled) return;
   const current = editing;
+  const previous = renewalSource;
   const route = location.hash;
   const { password, ...data } = Object.fromEntries(new FormData(form));
   for (const key of Object.keys(data)) data[key] = data[key].trim();
@@ -460,6 +617,11 @@ form.onsubmit = async event => {
       byId('formError').textContent = 'أدخل رقم جوال المورّد أو رابط موقع أو واتساب صالح.';
       return;
     }
+    const amounts = payment(data);
+    if (data.paid !== '' && (!amounts || amounts.paid > amounts.total)) {
+      byId('formError').textContent = 'أضف المبلغ الإجمالي أو سعر البيع، وتأكد إن المقبوض ما بيتجاوز الإجمالي.';
+      return;
+    }
     data.title ||= planLabel(data);
     data.whatsapp = data.whatsapp.replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) % 16));
     delete data.term;
@@ -470,7 +632,7 @@ form.onsubmit = async event => {
   }
   submit.disabled = true;
   try {
-    const record = normalize({ ...data, password, secret: current?.secret, customer: current?.customer, reference: current?.reference, id: current?.id ?? crypto.randomUUID() });
+    const record = normalize({ ...data, password, renewedFrom: previous?.id || current?.renewedFrom, secret: (current || previous)?.secret, customer: (current || previous)?.customer, reference: (current || previous)?.reference, id: current?.id ?? crypto.randomUUID() });
     await save(store => store.put(record));
     if (location.hash === route) {
       byId('status').textContent = 'تم حفظ السجل.';
@@ -484,14 +646,73 @@ form.onsubmit = async event => {
 };
 
 byId('search').oninput = render;
-byId('backup').onclick = () => {
-  const blob = new Blob([JSON.stringify({ version: 1, records }, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const link = element('a', '');
-  link.href = url;
-  link.download = 'dafter-backup.json';
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+byId('reportFrom').oninput = render;
+byId('reportTo').oninput = render;
+const backupDialog = byId('backupDialog');
+let encryptedImport;
+
+function openBackupDialog(file) {
+  encryptedImport = file;
+  byId('backupTitle').textContent = file ? 'فتح النسخة المشفّرة' : 'تنزيل نسخة مشفّرة';
+  byId('backupSubmit').textContent = file ? 'استيراد' : 'تنزيل';
+  byId('backupPassphrase').minLength = file ? 0 : 12;
+  byId('backupError').textContent = '';
+  byId('backupForm').reset();
+  backupDialog.showModal();
+}
+
+async function importBackup(backup) {
+  if (backup.version !== 1 || !Array.isArray(backup.records)) throw new Error('Invalid backup');
+  const imported = backup.records.map(normalize);
+  let added = 0;
+  await save(store => {
+    for (const record of imported) {
+      const request = store.add(record);
+      request.onsuccess = () => { added++; };
+      request.onerror = event => {
+        if (request.error.name !== 'ConstraintError') return;
+        event.preventDefault();
+        event.stopPropagation();
+      };
+    }
+  });
+  byId('status').textContent = 'السجلات المستوردة — ' + format.format(added);
+  if (location.hash.startsWith('#customer/')) showRoute();
+}
+
+byId('backup').onclick = () => openBackupDialog();
+byId('backupCancel').onclick = () => backupDialog.close();
+backupDialog.addEventListener('close', () => {
+  encryptedImport = undefined;
+  byId('backupForm').reset();
+});
+byId('backupForm').onsubmit = async event => {
+  event.preventDefault();
+  const passphrase = byId('backupPassphrase').value;
+  const submit = byId('backupSubmit');
+  if (submit.disabled) return;
+  submit.disabled = true;
+  byId('backupCancel').disabled = true;
+  byId('backupError').textContent = '';
+  const imported = encryptedImport;
+  try {
+    if (imported) {
+      await importBackup(await decryptBackup(imported, passphrase));
+    } else {
+      const backup = await encryptBackup(records, passphrase);
+      const url = URL.createObjectURL(new Blob([JSON.stringify(backup)], { type: 'application/json' }));
+      const download = link('', url);
+      download.download = 'dafter-encrypted-backup.json';
+      download.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    backupDialog.close();
+  } catch {
+    byId('backupError').textContent = imported ? 'تعذّر فتح النسخة. تأكد من عبارة الحماية.' : 'تعذّر تجهيز النسخة المشفّرة.';
+  } finally {
+    submit.disabled = false;
+    byId('backupCancel').disabled = false;
+  }
 };
 byId('restore').onclick = () => byId('file').click();
 byId('file').onchange = async event => {
@@ -500,21 +721,8 @@ byId('file').onchange = async event => {
   if (!file) return;
   try {
     const backup = JSON.parse(await file.text());
-    if (backup.version !== 1 || !Array.isArray(backup.records)) throw new Error('Invalid backup');
-    const imported = backup.records.map(normalize);
-    let added = 0;
-    await save(store => {
-      for (const record of imported) {
-        const request = store.add(record);
-        request.onsuccess = () => { added++; };
-        request.onerror = event => {
-          if (request.error.name !== 'ConstraintError') return;
-          event.preventDefault();
-          event.stopPropagation();
-        };
-      }
-    });
-    byId('status').textContent = 'السجلات المستوردة — ' + format.format(added);
+    if (backup.version === 2) openBackupDialog(backup);
+    else await importBackup(backup);
   } catch {
     byId('status').textContent = 'تعذّر استيراد النسخة. اختر ملف نسخة احتياطية من دفتر الشغل.';
   }
@@ -539,7 +747,7 @@ openDatabase().then(async connection => {
   database = connection;
   records = await recordTransaction('readonly');
   render();
-  showRoute({ initializeEditor: location.hash.startsWith('#edit/') || location.hash.startsWith('#new/') });
+  showRoute({ initializeEditor: /^#(?:edit|new|renew)\//.test(location.hash) });
 }).catch(() => {
   byId('status').textContent = 'تعذّر فتح قاعدة البيانات المحلية. تأكد من سماح المتصفح بالتخزين.';
 });

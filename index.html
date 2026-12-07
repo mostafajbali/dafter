@@ -10,6 +10,7 @@
 <link rel="icon" type="image/png" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link rel="stylesheet" href="./style.css">
+<script src="./backup.js" defer></script>
 <script src="./app.js" defer></script>
 </head>
 <body>
@@ -23,10 +24,11 @@
 <a href="#dashboard">لوحة التحكم</a>
 <a href="#customers">العملاء</a>
 <a href="#tasks">المهام</a>
+<a href="#reports">التقارير</a>
 </nav>
 <a id="add" class="button primary" href="#new">＋ إضافة عميل</a>
 <div class="utilities">
-<button id="backup" class="secondary">تنزيل نسخة احتياطية</button>
+<button id="backup" class="secondary">تنزيل نسخة مشفّرة</button>
 <button id="restore" class="secondary">استيراد نسخة</button>
 <button id="install" class="secondary" hidden>تثبيت التطبيق</button>
 <input id="file" type="file" accept=".json,application/json" hidden>
@@ -37,7 +39,7 @@
 <section id="dashboard" class="screen" aria-labelledby="dashboardTitle">
 <header class="page-heading"><div><p class="eyebrow">دفتر الشغل</p><h1 id="dashboardTitle">لوحة التحكم</h1></div></header>
 <section class="profit-section" aria-labelledby="profitTitle">
-<div class="profit-heading"><h2 id="profitTitle">ملخّص الأرباح</h2><p>بحسب تاريخ التفعيل</p></div>
+<div class="profit-heading"><h2 id="profitTitle">ملخّص الأرباح</h2><p>بحسب تاريخ البيع</p></div>
 <div class="profit-grid">
 <article class="profit-card"><h3>الربح اليومي</h3><p id="profitDayPeriod" class="profit-period"></p><ul id="profitDay" class="profit-values"></ul></article>
 <article class="profit-card"><h3>الربح الشهري</h3><p id="profitMonthPeriod" class="profit-period"></p><ul id="profitMonth" class="profit-values"></ul></article>
@@ -51,8 +53,16 @@
 <a class="metric" href="#tasks"><span>المهام المنجزة</span><strong id="done">—</strong></a>
 </div>
 <div class="dashboard-grid">
-<section class="panel" id="reminders"><h2>تجديدات قريبة</h2><div id="reminderList"></div></section>
+<section class="panel" id="reminders">
+<h2>متابعة الاشتراكات</h2>
+<h3>تنتهي اليوم</h3><div id="dueToday"></div>
+<h3>تنتهي خلال ٣ أيام</h3><div id="reminderList"></div>
+<h3>منتهية وبانتظار التجديد</h3><div id="expiredList"></div>
+</section>
+<div>
+<section class="panel"><h2>الدفعات</h2><div id="paymentSummary"></div><h3>دفعات مستحقة</h3><div id="paymentList"></div></section>
 <section class="panel"><h2>أحدث الاشتراكات</h2><div id="recentList"></div></section>
+</div>
 </div>
 </section>
 <section id="customers" class="screen" aria-labelledby="customersTitle" hidden>
@@ -69,6 +79,17 @@
 <section id="tasks" class="screen" aria-labelledby="tasksTitle" hidden>
 <header class="page-heading"><h1 id="tasksTitle">المهام</h1><a class="button primary" href="#new-task">＋ إضافة مهمة</a></header>
 <div id="taskList" class="panel"></div>
+</section>
+<section id="reports" class="screen" aria-labelledby="reportsTitle" hidden>
+<header class="page-heading"><h1 id="reportsTitle">التقارير المالية</h1></header>
+<div class="panel">
+<div class="fields">
+<label>من تاريخ البيع<input id="reportFrom" type="date"></label>
+<label>إلى تاريخ البيع<input id="reportTo" type="date"></label>
+</div>
+<p class="report-note">الأرباح محسوبة للعمليات اللي فيها سعر شراء وسعر بيع. كل عملة إلها مجموع مستقل.</p>
+<div id="reportResults" aria-live="polite"></div>
+</div>
 </section>
 <section id="editor" class="screen" hidden>
 <a id="cancel" class="back-link" href="#customers">إلغاء والعودة</a>
@@ -113,7 +134,8 @@
 </div>
 </section>
 <section class="panel">
-<h2>الأسعار والربح</h2>
+<h2>البيع والدفعات</h2>
+<div class="fields sale-date"><label>تاريخ البيع<input name="saleDate" type="date"></label></div>
 <div class="fields pricing-fields">
 <label>سعر الشراء من المورّد (جملة)<input id="wholesale" name="wholesale" type="number" min="0" step="any" inputmode="decimal"></label>
 <label>العملة<input id="currency" name="currency" maxlength="20" placeholder="مثلاً USD"></label>
@@ -122,6 +144,8 @@
 <div class="fields pricing-summary">
 <div class="profit-preview"><span>الربح</span><output id="profitPreview" for="wholesale salePrice currency" aria-live="polite">—</output></div>
 <label>المبلغ الإجمالي<input name="amount" type="number" min="0" step="any" inputmode="decimal"></label>
+<label>المبلغ المقبوض<input name="paid" type="number" min="0" step="any" inputmode="decimal"><small>اكتب ٠ إذا ما دفع. اتركه فارغ إذا الدفعة غير مسجّلة.</small></label>
+<div class="profit-preview"><span>المبلغ المتبقي</span><output id="duePreview">—</output></div>
 </div>
 </section>
 </div>
@@ -132,5 +156,14 @@
 </section>
 </main>
 </div>
+<dialog id="backupDialog">
+<form id="backupForm">
+<h2 id="backupTitle">تنزيل نسخة مشفّرة</h2>
+<label>عبارة حماية النسخة<input id="backupPassphrase" type="password" autocomplete="off" required></label>
+<p>احتفظ بالعبارة عشان تقدر تفتح النسخة لاحقاً.</p>
+<p id="backupError" role="alert"></p>
+<div class="actions"><button class="primary" id="backupSubmit">تنزيل</button><button type="button" class="secondary" id="backupCancel">إلغاء</button></div>
+</form>
+</dialog>
 </body>
 </html>
