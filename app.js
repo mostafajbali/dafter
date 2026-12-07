@@ -9,7 +9,6 @@ let records = [];
 let editing;
 let installPrompt;
 let database;
-let unlockedRecord;
 
 function localDateTime() {
   const now = new Date();
@@ -78,14 +77,46 @@ function planLabel(record) {
 }
 
 function profit(record) {
-  if (!record.salePrice || !record.wholesale) return '';
+  if (!record.salePrice || !record.wholesale) return null;
   const value = Number(record.salePrice) - Number(record.wholesale);
-  return Number.isFinite(value) ? format.format(value) : '';
+  return Number.isFinite(value) ? value : null;
 }
 
 function money(value, currency) {
-  if (!value) return '';
-  return [value, currency].filter(Boolean).join(' ');
+  if (value === null || value === '') return '';
+  return [typeof value === 'number' ? format.format(value) : value, currency].filter(Boolean).join(' ');
+}
+
+function renderProfits(sales) {
+  const today = localDateTime().slice(0, 10);
+  const month = today.slice(0, 7);
+  const periods = { profitDay: new Map(), profitMonth: new Map(), profitTotal: new Map() };
+  const add = (period, currency, margin) => period.set(currency, (period.get(currency) || 0) + margin);
+
+  for (const record of sales) {
+    const margin = profit(record);
+    if (record.date > today || margin === null) continue;
+    const currency = record.currency.trim().toUpperCase();
+    add(periods.profitTotal, currency, margin);
+    if (record.date.startsWith(month)) add(periods.profitMonth, currency, margin);
+    if (record.date === today) add(periods.profitDay, currency, margin);
+  }
+
+  byId('profitDayPeriod').textContent = today;
+  byId('profitMonthPeriod').textContent = new Intl.DateTimeFormat('ar', {
+    calendar: 'gregory', month: 'long', year: 'numeric', timeZone: 'UTC'
+  }).format(new Date(month + '-01T00:00:00Z'));
+
+  for (const [id, totals] of Object.entries(periods)) {
+    const rows = Array.from(totals.keys()).sort().map(currency => {
+      const total = totals.get(currency);
+      const row = element('li', '');
+      const value = element('bdi', format.format(Math.abs(total) < 0.000000005 ? 0 : total));
+      row.append(value, element('bdi', currency || 'بدون عملة', 'profit-currency'));
+      return row;
+    });
+    renderRows(byId(id), rows, 'ما في أرباح مسجّلة');
+  }
 }
 
 function supplierLink(value) {
@@ -106,12 +137,12 @@ function normalize(value) {
   }
   const { id, type, date, title } = value;
   const record = { id, type, date, title };
-  const keys = type === 'sale' ? ['customer', 'email', 'amount', 'currency', 'reference', 'whatsapp', 'time', 'supplier', 'duration', 'unit', 'plan', 'customPlan', 'endDate', 'supplierUrl', 'extra', 'wholesale', 'salePrice'] : ['state'];
+  const keys = type === 'sale' ? ['customer', 'email', 'amount', 'currency', 'reference', 'whatsapp', 'time', 'supplier', 'duration', 'unit', 'plan', 'customPlan', 'endDate', 'supplierUrl', 'extra', 'wholesale', 'salePrice', 'password'] : ['state'];
   for (const key of [...keys, 'notes']) {
     record[key] = typeof value[key] === 'string' ? value[key] : '';
   }
   const secret = value.secret;
-  if (type === 'sale' && secret && ['salt', 'iv', 'ciphertext'].every(key =>
+  if (type === 'sale' && !record.password && secret && ['salt', 'iv', 'ciphertext'].every(key =>
     typeof secret[key] === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(secret[key]) && secret[key].length <= 4096
   )) {
     record.secret = { salt: secret.salt, iv: secret.iv, ciphertext: secret.ciphertext };
@@ -194,6 +225,7 @@ function render() {
     .sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
   const tasks = records.filter(record => record.type === 'task')
     .sort((a, b) => b.date.localeCompare(a.date));
+  renderProfits(sales);
   const groups = new Map();
   for (const record of sales) {
     const key = customerKey(record);
@@ -250,14 +282,6 @@ function recordActions(record) {
     }
   };
   actions.append(link('تعديل', '#edit/' + encodeURIComponent(record.id), 'button secondary'), remove);
-  if (record.secret) {
-    const showPassword = element('button', 'عرض كلمة المرور', 'secondary');
-    showPassword.onclick = () => {
-      unlockedRecord = record;
-      byId('unlock').showModal();
-    };
-    actions.append(showPassword);
-  }
   return actions;
 }
 
@@ -290,11 +314,12 @@ function renderCustomer(key) {
       ['تاريخ الانتهاء', time?.end], ['مدّة الاشتراك', time && format.format(time.total) + ' يوم'],
       ['المدة المستهلكة', time && format.format(time.consumed) + ' يوم'],
       ['المورّد أو المنصّة', supplier], ['إيميل التفعيل', record.email],
-      ['مرجع كلمة المرور', record.reference], ['البيانات الإضافية', record.extra],
-      ['المبلغ الإجمالي', money(record.amount, record.currency)],
-      ['سعر الجملة', money(record.wholesale, record.currency)],
+      ['كلمة المرور', record.password || (record.secret ? 'أعد إدخال كلمة المرور من شاشة التعديل لعرضها.' : '')],
+      ['مرجع كلمة المرور', record.reference], ['البيانات الإضافية', record.extra], ['ملاحظات', record.notes],
+      ['سعر الشراء من المورّد (جملة)', money(record.wholesale, record.currency)], ['العملة', record.currency],
       ['سعر البيع', money(record.salePrice, record.currency)],
-      ['الربح', money(profit(record), record.currency)], ['العملة', record.currency], ['ملاحظات', record.notes]
+      ['الربح', money(profit(record), record.currency)],
+      ['المبلغ الإجمالي', money(record.amount, record.currency)]
     ]) {
       if (!value) continue;
       const fact = element('div', '');
@@ -335,10 +360,6 @@ function updateFields() {
   fields.endDate.disabled = !sale || !calendar;
   fields.endDate.required = sale && calendar;
   fields.endDate.min = fields.date.value;
-  const protect = sale && fields.password.value !== '';
-  byId('protection').hidden = !protect;
-  fields.passphrase.disabled = !protect;
-  fields.passphrase.required = protect;
   byId('titleLabel').textContent = sale ? 'اسم الخدمة (اختياري)' : 'عنوان المهمة';
   byId('dateLabel').textContent = sale ? 'تاريخ التفعيل' : 'تاريخ المهمة';
   const end = sale && endDate({
@@ -347,7 +368,7 @@ function updateFields() {
   });
   byId('expiryPreview').textContent = end && end > fields.date.value ? 'ينتهي في ' + end : '';
   const margin = profit({ salePrice: fields.salePrice.value, wholesale: fields.wholesale.value });
-  byId('profitPreview').textContent = margin ? 'الربح = ' + money(margin, fields.currency.value.trim()) : '';
+  byId('profitPreview').textContent = money(margin, fields.currency.value.trim()) || '—';
 }
 
 function openEditor(record, type, groupKey) {
@@ -374,7 +395,7 @@ function openEditor(record, type, groupKey) {
   byId('entryHeading').textContent = type === 'sale' ? 'العميل والتفعيل' : 'بيانات المهمة';
   byId('formTitle').textContent = record ? 'تعديل السجل' : type === 'task' ? 'إضافة مهمة' : groupKey ? 'إضافة اشتراك' : 'إضافة عميل واشتراك';
   byId('cancel').href = type === 'task' ? '#tasks' : record || groupKey ? '#customer/' + encodeURIComponent(groupKey || customerKey(record)) : '#customers';
-  fields.password.placeholder = record?.secret ? 'اتركها فاضية للاحتفاظ بكلمة المرور الحالية' : '';
+  byId('legacyPasswordHint').hidden = !record?.secret;
   byId('formError').textContent = '';
   updateFields();
 }
@@ -413,7 +434,7 @@ form.onsubmit = async event => {
   if (submit.disabled) return;
   const current = editing;
   const route = location.hash;
-  const { password, passphrase, ...data } = Object.fromEntries(new FormData(form));
+  const { password, ...data } = Object.fromEntries(new FormData(form));
   for (const key of Object.keys(data)) data[key] = data[key].trim();
   if (data.type === 'sale') {
     const end = endDate(data);
@@ -430,15 +451,9 @@ form.onsubmit = async event => {
     byId('formError').textContent = 'اكتب عنوان المهمة.';
     return;
   }
-  const protection = passphrase?.normalize('NFC');
-  if (password && (!protection || protection.trim().length < 12)) {
-    byId('formError').textContent = 'اكتب عبارة حماية من ١٢ حرفاً على الأقل.';
-    return;
-  }
   submit.disabled = true;
   try {
-    const secret = password ? await encryptPassword(password, protection) : current?.secret;
-    const record = normalize({ ...data, secret, customer: current?.customer, reference: current?.reference, id: current?.id ?? crypto.randomUUID() });
+    const record = normalize({ ...data, password, secret: current?.secret, customer: current?.customer, reference: current?.reference, id: current?.id ?? crypto.randomUUID() });
     await save(store => store.put(record));
     if (location.hash === route) {
       byId('status').textContent = 'تم حفظ السجل.';
@@ -448,30 +463,6 @@ form.onsubmit = async event => {
     byId('formError').textContent = 'تعذّر حفظ السجل. تأكد من فتح التطبيق عبر الرابط الآمن.';
   } finally {
     submit.disabled = false;
-  }
-};
-
-const unlock = byId('unlock');
-const unlockForm = byId('unlockForm');
-byId('closeUnlock').onclick = () => unlock.close();
-unlock.addEventListener('close', () => {
-  unlockedRecord = undefined;
-  unlockForm.reset();
-  byId('passwordResult').textContent = '';
-});
-unlockForm.onsubmit = async event => {
-  event.preventDefault();
-  const record = unlockedRecord;
-  const result = byId('passwordResult');
-  const passphrase = unlockForm.elements.passphrase;
-  result.textContent = '';
-  try {
-    const password = await decryptPassword(record.secret, passphrase.value.normalize('NFC'));
-    if (unlock.open && unlockedRecord === record) result.textContent = password;
-  } catch {
-    if (unlock.open && unlockedRecord === record) result.textContent = 'تعذّر فتح كلمة السر. تحقق من عبارة الحماية.';
-  } finally {
-    if (unlockedRecord === record) passphrase.value = '';
   }
 };
 

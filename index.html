@@ -10,7 +10,6 @@
 <link rel="icon" type="image/png" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link rel="stylesheet" href="./style.css">
-<script src="./secrets.js" defer></script>
 <script src="./app.js" defer></script>
 </head>
 <body>
@@ -37,6 +36,14 @@
 <p id="status" role="status"></p>
 <section id="dashboard" class="screen" aria-labelledby="dashboardTitle">
 <header class="page-heading"><div><p class="eyebrow">دفتر الشغل</p><h1 id="dashboardTitle">لوحة التحكم</h1></div></header>
+<section class="profit-section" aria-labelledby="profitTitle">
+<div class="profit-heading"><h2 id="profitTitle">ملخّص الأرباح</h2><p>بحسب تاريخ التفعيل</p></div>
+<div class="profit-grid">
+<article class="profit-card"><h3>الربح اليومي</h3><p id="profitDayPeriod" class="profit-period"></p><ul id="profitDay" class="profit-values"></ul></article>
+<article class="profit-card"><h3>الربح الشهري</h3><p id="profitMonthPeriod" class="profit-period"></p><ul id="profitMonth" class="profit-values"></ul></article>
+<article class="profit-card cumulative"><h3>الربح التراكمي</h3><p class="profit-period">حتى اليوم</p><ul id="profitTotal" class="profit-values"></ul></article>
+</div>
+</section>
 <div class="stats">
 <a class="metric" href="#customers"><span>العملاء</span><strong id="customersCount">—</strong></a>
 <a class="metric" href="#customers"><span>الاشتراكات النشطة</span><strong id="activeCount">—</strong></a>
@@ -101,19 +108,20 @@
 <label>المورّد أو المنصّة<input name="supplier" maxlength="200"></label>
 <label>رابط الموقع أو واتساب المورّد<input name="supplierUrl" type="url" dir="ltr" maxlength="1000" placeholder="https://…"></label>
 <label>إيميل التفعيل<input name="email" type="email" dir="auto" maxlength="254"></label>
-<label>كلمة مرور الاشتراك<input name="password" type="password" autocomplete="new-password" maxlength="500"></label>
-<label class="wide" id="protection" hidden>عبارة حماية كلمة المرور<input name="passphrase" type="password" autocomplete="new-password" minlength="12" maxlength="200"><small>١٢ حرفاً على الأقل. احتفظ بها لعرض الكلمة لاحقاً.</small></label>
+<label>كلمة مرور الاشتراك<input name="password" type="text" dir="auto" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="500" aria-describedby="legacyPasswordHint"><small id="legacyPasswordHint" hidden>كلمة المرور القديمة مشفّرة. أدخلها مرة واحدة لعرضها كنص واضح.</small></label>
 <label class="wide">بيانات إضافية<textarea name="extra" rows="2" maxlength="2000"></textarea></label>
 </div>
 </section>
 <section class="panel">
 <h2>الأسعار والربح</h2>
-<div class="fields">
+<div class="fields pricing-fields">
+<label>سعر الشراء من المورّد (جملة)<input id="wholesale" name="wholesale" type="number" min="0" step="any" inputmode="decimal"></label>
+<label>العملة<input id="currency" name="currency" maxlength="20" placeholder="مثلاً USD"></label>
+<label>سعر البيع<input id="salePrice" name="salePrice" type="number" min="0" step="any" inputmode="decimal"></label>
+</div>
+<div class="fields pricing-summary">
+<div class="profit-preview"><span>الربح</span><output id="profitPreview" for="wholesale salePrice currency" aria-live="polite">—</output></div>
 <label>المبلغ الإجمالي<input name="amount" type="number" min="0" step="any" inputmode="decimal"></label>
-<label>العملة<input name="currency" maxlength="20" placeholder="مثلاً USD"></label>
-<label>سعر الجملة<input name="wholesale" type="number" min="0" step="any" inputmode="decimal"></label>
-<label>سعر البيع<input name="salePrice" type="number" min="0" step="any" inputmode="decimal"></label>
-<p id="profitPreview" class="wide preview" aria-live="polite"></p>
 </div>
 </section>
 </div>
@@ -124,14 +132,5 @@
 </section>
 </main>
 </div>
-<dialog id="unlock">
-<form id="unlockForm">
-<h2>عرض كلمة سر الاشتراك</h2>
-<label>عبارة الحماية<input type="password" name="passphrase" required autocomplete="off"></label>
-<p id="passwordResult" role="status" dir="auto"></p>
-<div class="actions"><button>عرض</button><button id="closeUnlock" class="secondary" type="button">إغلاق</button></div>
-</form>
-</dialog>
-
 </body>
 </html>
