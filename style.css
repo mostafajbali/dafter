@@ -149,3 +149,9 @@ dialog::backdrop { background: #132d24a6; }
   .sidebar nav { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .sidebar nav a { font-size: .88rem; padding-inline: 2px; }
 }
+
+#cloud form > p, #cloudStatus:not(:empty) { margin-bottom: 12px; }
+.cloud-settings { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 12px; }
+.cloud-settings summary { cursor: pointer; font-weight: 650; }
+.cloud-settings form { margin-top: 12px; }
+.utilities a.secondary { background: #ffffff13; color: white; }

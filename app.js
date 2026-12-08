@@ -575,7 +575,7 @@ function showRoute({ initializeEditor = false } = {}) {
   try { id = decodeURIComponent(encoded || ''); } catch { id = ''; }
   const record = (route === 'edit' || route === 'renew') && records.find(item => item.id === id);
   let screen = 'dashboard';
-  if (route === 'customers' || route === 'tasks' || route === 'reports') screen = route;
+  if (route === 'customers' || route === 'tasks' || route === 'reports' || route === 'cloud') screen = route;
   if (route === 'customer') screen = 'detail';
   if (route === 'new' || route === 'new-task' || record) {
     screen = 'editor';

@@ -1,5 +1,5 @@
-const cacheName = 'dafter-shell-v8';
-const files = ['./', './index.html', './style.css', './backup.js', './app.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+const cacheName = 'dafter-shell-v9';
+const files = ['./', './index.html', './style.css', './backup.js', './app.js', './cloud.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(files)));
 });
@@ -15,4 +15,19 @@ self.addEventListener('fetch', event => {
   if (isAppFile) {
     event.respondWith(fetch(event.request).catch(() => caches.open(cacheName).then(cache => cache.match(path))));
   }
+});
+
+self.addEventListener('push', event => {
+  let message;
+  try { message = event.data?.json(); } catch { /* Use a generic message. */ }
+  event.waitUntil(self.registration.showNotification('موجيتال · تذكير اشتراك', {
+    body: typeof message?.body === 'string' ? message.body : 'افتح موجيتال لمراجعة الاشتراكات.',
+    icon: './icon-192.png'
+  }));
+});
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const target = new URL('./#reminder-list', self.registration.scope).href;
+  event.waitUntil(clients.openWindow(target));
 });

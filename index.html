@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="./style.css">
 <script src="./backup.js" defer></script>
 <script src="./app.js" defer></script>
+<script src="./cloud.js" defer></script>
 </head>
 <body>
 <div class="app-shell">
@@ -28,6 +29,7 @@
 </nav>
 <a id="add" class="button primary" href="#new">＋ إضافة عميل</a>
 <div class="utilities">
+<a class="button secondary" href="#cloud">المزامنة السحابية</a>
 <button id="backup" class="secondary">تنزيل نسخة مشفّرة</button>
 <button id="restore" class="secondary">استيراد نسخة</button>
 <button id="install" class="secondary" hidden>تثبيت التطبيق</button>
@@ -89,6 +91,40 @@
 </div>
 <p class="report-note">الأرباح محسوبة للعمليات اللي فيها سعر شراء وسعر بيع. كل عملة إلها مجموع مستقل.</p>
 <div id="reportResults" aria-live="polite"></div>
+</div>
+</section>
+<section id="cloud" class="screen" hidden aria-labelledby="cloudTitle">
+<header class="page-heading"><h1 id="cloudTitle">المزامنة السحابية</h1></header>
+<div class="panel">
+<p id="cloudStatus" role="status"></p>
+<form id="cloudSignIn">
+<h2>دخول حساب موجيتال</h2>
+<div class="fields">
+<label>البريد الإلكتروني<input id="cloudEmail" type="email" autocomplete="username" required></label>
+<label>كلمة مرور الحساب<input id="cloudLoginPassword" type="password" autocomplete="current-password"><small>أول مرة؟ اتركها فارغة ليصلك رابط الدخول.</small></label>
+</div>
+<div class="actions"><button class="primary">متابعة</button></div>
+</form>
+<div id="cloudAccount" hidden>
+<form id="cloudSyncForm">
+<h2>مزامنة السجلات الآن</h2>
+<p>استخدم نفس عبارة تشفير السجلات على كل جهاز. احفظها عندك عشان تقدر تفتح النسخة السحابية.</p>
+<label>عبارة تشفير السجلات<input id="cloudPassphrase" type="password" minlength="12" autocomplete="off" required></label>
+<div class="actions"><button class="primary">زامن الآن</button><button type="button" id="cloudSignOut" class="secondary">تسجيل الخروج</button></div>
+</form>
+<section class="cloud-settings" aria-labelledby="pushTitle">
+<h2 id="pushTitle">إشعارات التجديد</h2>
+<p>فعّل الإشعارات على هذا الجهاز، وزامن بعد أي تعديل على الاشتراكات حتى تتحدّث مواعيد التذكير.</p>
+<div class="actions"><button type="button" id="cloudPushOn" class="secondary">تفعيل الإشعارات</button><button type="button" id="cloudPushOff" class="secondary">إيقاف الإشعارات</button></div>
+</section>
+<details class="cloud-settings">
+<summary>اضبط كلمة مرور الحساب للدخول من التطبيق المثبّت</summary>
+<form id="cloudPasswordForm">
+<label>كلمة مرور الحساب الجديدة<input id="cloudNewPassword" type="password" minlength="12" autocomplete="new-password" required></label>
+<div class="actions"><button class="secondary">حفظ كلمة مرور الحساب</button></div>
+</form>
+</details>
+</div>
 </div>
 </section>
 <section id="editor" class="screen" hidden>
