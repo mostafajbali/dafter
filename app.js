@@ -263,6 +263,7 @@ function recordTransaction(mode, update) {
 async function save(update) {
   records = await recordTransaction('readwrite', update);
   render();
+  window.dispatchEvent(new Event('dafter-records-saved'));
 }
 
 function element(tag, text, className) {

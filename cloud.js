@@ -6,6 +6,8 @@ const cloudTable = '/rest/v1/dafter_cloud_backups';
 const cloudStatus = byId('cloudStatus');
 let cloudSession;
 let cloudBusy = false;
+let syncPhrase;
+let pendingCloudSync = false;
 
 async function cloudRequest(path, { method = 'GET', body, authorized = false, prefer } = {}) {
   const headers = { apikey: cloudPublishableKey };
@@ -26,6 +28,12 @@ async function cloudRequest(path, { method = 'GET', body, authorized = false, pr
 
 function setCloudSession(session) {
   cloudSession = session;
+  if (!session) {
+    syncPhrase = undefined;
+    pendingCloudSync = false;
+    byId('cloudAutoStatus').hidden = true;
+    byId('cloudHistoryList').replaceChildren();
+  }
   try {
     if (session) sessionStorage.setItem(cloudSessionKey, JSON.stringify(session));
     else sessionStorage.removeItem(cloudSessionKey);
@@ -70,6 +78,7 @@ async function cloudOperation(form, action) {
   } finally {
     cloudBusy = false;
     for (const button of buttons) button.disabled = false;
+    if (pendingCloudSync && syncPhrase) queueMicrotask(runPendingCloudSync);
   }
 }
 
@@ -171,6 +180,9 @@ async function syncCloud(passphrase) {
   const baseline = new Map(JSON.parse(localStorage.getItem(baselineKey) || '[]'));
   const [current] = await cloudRequest(cloudTable + '?select=revision,payload,reminder_dates&limit=1', { authorized: true });
   const local = await recordTransaction('readonly');
+  if (!current && local.length === 0) {
+    throw cloudError('ما في سجلات بهالنسخة لرفعها، وما في نسخة سحابية محفوظة. افتح موجيتال من الجهاز أو المتصفح اللي تظهر فيه بياناتك، أو استورد نسخة احتياطية.');
+  }
   let remote = [];
   if (current) {
     try {
@@ -213,8 +225,63 @@ byId('cloudSyncForm').onsubmit = event => {
   const input = byId('cloudPassphrase');
   const passphrase = input.value;
   input.value = '';
-  cloudOperation(event.currentTarget, () => syncCloud(passphrase));
+  cloudOperation(event.currentTarget, async () => {
+    pendingCloudSync = false;
+    await syncCloud(passphrase);
+    syncPhrase = passphrase;
+    const status = byId('cloudAutoStatus');
+    status.hidden = false;
+    status.textContent = 'المزامنة مفعّلة لهالجلسة.';
+  });
 };
+
+async function runPendingCloudSync() {
+  if (!syncPhrase || !pendingCloudSync || cloudBusy) return;
+  const status = byId('cloudAutoStatus');
+  if (!navigator.onLine) {
+    status.textContent = 'انحفظت التعديلات على الجهاز. رح تتزامن لما يرجع الاتصال.';
+    return;
+  }
+  pendingCloudSync = false;
+  await cloudOperation(byId('cloudSyncForm'), async () => {
+    try {
+      await syncCloud(syncPhrase);
+      status.textContent = 'انحفظت التعديلات بالسحابة.';
+    } catch (error) {
+      status.textContent = 'انحفظت التعديلات على الجهاز. راجع المزامنة السحابية.';
+      throw error;
+    }
+  });
+}
+
+window.addEventListener('dafter-records-saved', () => {
+  pendingCloudSync = true;
+  runPendingCloudSync();
+});
+window.addEventListener('online', runPendingCloudSync);
+
+byId('cloudHistory').onclick = () => cloudOperation(byId('cloudAccount'), async () => {
+  const path = '/rest/v1/dafter_backup_history';
+  const history = await cloudRequest(path + '?select=revision,saved_at&order=saved_at.desc&limit=30', { authorized: true });
+  renderRows(byId('cloudHistoryList'), history.map(entry => {
+    const date = new Date(entry.saved_at);
+    const row = element('div', '', 'list-row');
+    const button = element('button', 'تنزيل النسخة المشفّرة', 'secondary');
+    button.onclick = () => cloudOperation(byId('cloudAccount'), async () => {
+      const [version] = await cloudRequest(path + '?select=payload&revision=eq.' + encodeURIComponent(entry.revision), { authorized: true });
+      if (!version) throw cloudError('النسخة المطلوبة غير متاحة.');
+      const url = URL.createObjectURL(new Blob([JSON.stringify(version.payload)], { type: 'application/json' }));
+      const download = link('', url);
+      download.download = 'mojital-backup-' + date.toISOString().slice(0, 10) + '.json';
+      download.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      cloudStatus.textContent = 'تم تجهيز تنزيل النسخة المشفّرة.';
+    });
+    row.append(element('span', date.toLocaleString('ar')), button);
+    return row;
+  }), 'ما في نسخ سابقة محفوظة.');
+  cloudStatus.textContent = '';
+});
 
 const cloudPushTable = '/rest/v1/dafter_push_devices';
 

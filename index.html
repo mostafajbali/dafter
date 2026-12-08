@@ -30,6 +30,7 @@
 <a id="add" class="button primary" href="#new">＋ إضافة عميل</a>
 <div class="utilities">
 <a class="button secondary" href="#cloud">المزامنة السحابية</a>
+<small id="cloudAutoStatus" aria-live="polite" hidden></small>
 <button id="backup" class="secondary">تنزيل نسخة مشفّرة</button>
 <button id="restore" class="secondary">استيراد نسخة</button>
 <button id="install" class="secondary" hidden>تثبيت التطبيق</button>
@@ -108,10 +109,15 @@
 <div id="cloudAccount" hidden>
 <form id="cloudSyncForm">
 <h2>مزامنة السجلات الآن</h2>
-<p>استخدم نفس عبارة تشفير السجلات على كل جهاز. احفظها عندك عشان تقدر تفتح النسخة السحابية.</p>
+<p>استخدم نفس عبارة التشفير على كل جهاز. بعد أول مزامنة ناجحة، تُرفع التعديلات تلقائياً طالما هالصفحة مفتوحة.</p>
 <label>عبارة تشفير السجلات<input id="cloudPassphrase" type="password" minlength="12" autocomplete="off" required></label>
 <div class="actions"><button class="primary">زامن الآن</button><button type="button" id="cloudSignOut" class="secondary">تسجيل الخروج</button></div>
 </form>
+<section class="cloud-settings" aria-labelledby="historyTitle">
+<h2 id="historyTitle">النسخ السحابية السابقة</h2>
+<button type="button" id="cloudHistory" class="secondary">عرض النسخ السابقة</button>
+<div id="cloudHistoryList"></div>
+</section>
 <section class="cloud-settings" aria-labelledby="pushTitle">
 <h2 id="pushTitle">إشعارات التجديد</h2>
 <p>فعّل الإشعارات على هذا الجهاز، وزامن بعد أي تعديل على الاشتراكات حتى تتحدّث مواعيد التذكير.</p>
