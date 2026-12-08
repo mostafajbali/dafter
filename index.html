@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="./style.css">
 <script src="./backup.js" defer></script>
 <script src="./app.js" defer></script>
+<script src="./cloud-device.js" defer></script>
 <script src="./cloud.js" defer></script>
 </head>
 <body>
@@ -109,9 +110,10 @@
 <div id="cloudAccount" hidden>
 <form id="cloudSyncForm">
 <h2>مزامنة السجلات الآن</h2>
-<p>استخدم نفس عبارة التشفير على كل جهاز. بعد أول مزامنة ناجحة، تُرفع التعديلات تلقائياً طالما هالصفحة مفتوحة.</p>
+<p>استخدم نفس عبارة التشفير على كل جهاز. فعّل المزامنة مرة على جهازك الشخصي. بعدها التطبيق بيقرأ ويرفع التغييرات تلقائياً عند فتحه أو رجوع الإنترنت.</p>
 <label>عبارة تشفير السجلات<input id="cloudPassphrase" type="password" minlength="12" autocomplete="off" required></label>
-<div class="actions"><button class="primary">زامن الآن</button><button type="button" id="cloudSignOut" class="secondary">تسجيل الخروج</button></div>
+<label class="trust-device"><input id="cloudRemember" type="checkbox" checked> تذكّر المزامنة على جهازي الشخصي</label>
+<div class="actions"><button class="primary">زامن الآن</button><button type="button" id="cloudForget" class="secondary" hidden>إيقاف التذكّر</button><button type="button" id="cloudSignOut" class="secondary">تسجيل الخروج</button></div>
 </form>
 <section class="cloud-settings" aria-labelledby="historyTitle">
 <h2 id="historyTitle">النسخ السحابية السابقة</h2>
@@ -120,7 +122,7 @@
 </section>
 <section class="cloud-settings" aria-labelledby="pushTitle">
 <h2 id="pushTitle">إشعارات التجديد</h2>
-<p>فعّل الإشعارات على هذا الجهاز، وزامن بعد أي تعديل على الاشتراكات حتى تتحدّث مواعيد التذكير.</p>
+<p>فعّل الإشعارات على هالجهاز لتوصلك تذكيرات التجديد وإشعار لما ينرفع عميل جديد للسحابة.</p>
 <div class="actions"><button type="button" id="cloudPushOn" class="secondary">تفعيل الإشعارات</button><button type="button" id="cloudPushOff" class="secondary">إيقاف الإشعارات</button></div>
 </section>
 <details class="cloud-settings">

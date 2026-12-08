@@ -155,3 +155,5 @@ dialog::backdrop { background: #132d24a6; }
 .cloud-settings summary { cursor: pointer; font-weight: 650; }
 .cloud-settings form { margin-top: 12px; }
 .utilities a.secondary { background: #ffffff13; color: white; }
+.trust-device { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.trust-device input { width: 20px; height: 20px; min-height: 20px; accent-color: var(--dark); }

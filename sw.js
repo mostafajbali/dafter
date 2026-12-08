@@ -1,5 +1,5 @@
-const cacheName = 'dafter-shell-v10';
-const files = ['./', './index.html', './style.css', './backup.js', './app.js', './cloud.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+const cacheName = 'dafter-shell-v11';
+const files = ['./', './index.html', './style.css', './backup.js', './app.js', './cloud-device.js', './cloud.js', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(files)));
 });
@@ -28,6 +28,7 @@ self.addEventListener('push', event => {
 
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  const target = new URL('./#reminder-list', self.registration.scope).href;
+  const route = event.notification.data?.newCustomer ? '#customers' : '#reminder-list';
+  const target = new URL('./' + route, self.registration.scope).href;
   event.waitUntil(clients.openWindow(target));
 });

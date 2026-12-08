@@ -7,6 +7,7 @@ const cloudStatus = byId('cloudStatus');
 let cloudSession;
 let cloudBusy = false;
 let syncPhrase;
+let rememberedCloud = false;
 let pendingCloudSync = false;
 
 async function cloudRequest(path, { method = 'GET', body, authorized = false, prefer } = {}) {
@@ -30,6 +31,8 @@ function setCloudSession(session) {
   cloudSession = session;
   if (!session) {
     syncPhrase = undefined;
+    rememberedCloud = false;
+    byId('cloudForget').hidden = true;
     pendingCloudSync = false;
     byId('cloudAutoStatus').hidden = true;
     byId('cloudHistoryList').replaceChildren();
@@ -53,16 +56,32 @@ function acceptCloudTokens(tokens) {
 async function cloudAccessToken() {
   if (!cloudSession) throw new Error('Sign-in required');
   if (cloudSession.expires_at > Math.floor(Date.now() / 1000) + 30) return cloudSession.access_token;
-  try {
-    const tokens = await cloudRequest('/auth/v1/token?grant_type=refresh_token', {
-      method: 'POST', body: { refresh_token: cloudSession.refresh_token }
-    });
-    acceptCloudTokens(tokens);
-    return cloudSession.access_token;
-  } catch (error) {
-    if (error.status === 400 || error.status === 401) setCloudSession(undefined);
-    throw error;
-  }
+  const refresh = async () => {
+    try {
+      if (rememberedCloud) {
+        const saved = await readCloudDevice();
+        if (!saved) {
+          setCloudSession(undefined);
+          throw cloudError('المزامنة توقفت على هالجهاز. سجّل الدخول مرة ثانية.');
+        }
+        setCloudSession(saved.session);
+        if (cloudSession.expires_at > Math.floor(Date.now() / 1000) + 30) return cloudSession.access_token;
+      }
+      const tokens = await cloudRequest('/auth/v1/token?grant_type=refresh_token', {
+        method: 'POST', body: { refresh_token: cloudSession.refresh_token }
+      });
+      acceptCloudTokens(tokens);
+      if (rememberedCloud) await storeCloudDevice(syncPhrase, cloudSession);
+      return cloudSession.access_token;
+    } catch (error) {
+      if (error.status === 400 || error.status === 401) {
+        await removeCloudDevice().catch(() => {});
+        setCloudSession(undefined);
+      }
+      throw error;
+    }
+  };
+  return navigator.locks ? navigator.locks.request('dafter-cloud-refresh', refresh) : refresh();
 }
 
 async function cloudOperation(form, action) {
@@ -120,10 +139,23 @@ byId('cloudPasswordForm').onsubmit = event => {
 };
 
 byId('cloudSignOut').onclick = event => cloudOperation(event.currentTarget.form, async () => {
-  await cloudRequest('/auth/v1/logout?scope=local', { method: 'POST', authorized: true });
-  setCloudSession(undefined);
-  byId('cloudPassphrase').value = '';
-  cloudStatus.textContent = 'تم تسجيل الخروج من المزامنة.';
+  await removeCloudDevice();
+  rememberedCloud = false;
+  try {
+    if (navigator.onLine) await cloudRequest('/auth/v1/logout?scope=local', { method: 'POST', authorized: true });
+  } finally {
+    setCloudSession(undefined);
+    byId('cloudPassphrase').value = '';
+    cloudStatus.textContent = 'تم تسجيل الخروج من المزامنة.';
+  }
+});
+
+byId('cloudForget').onclick = event => cloudOperation(event.currentTarget.form, async () => {
+  await removeCloudDevice();
+  rememberedCloud = false;
+  byId('cloudForget').hidden = true;
+  byId('cloudRemember').checked = false;
+  cloudStatus.textContent = 'توقّف التذكّر. المزامنة بتضل مفعّلة خلال هالجلسة.';
 });
 
 async function cloudHashes(items) {
@@ -218,6 +250,34 @@ async function syncCloud(passphrase) {
   records = await recordTransaction('readonly');
   render();
   cloudStatus.textContent = 'تمت المزامنة — ' + format.format(records.length) + ' سجل.';
+  announceSyncedCustomers(hashes);
+}
+
+const customerUploadPrefix = 'dafter-pending-customer:';
+
+function announceSyncedCustomers(confirmed) {
+  let count = 0;
+  try {
+    const keys = Object.keys(localStorage).filter(key => key.startsWith(customerUploadPrefix));
+    for (const key of keys) {
+      if (!confirmed.has(key.slice(customerUploadPrefix.length))) continue;
+      localStorage.removeItem(key);
+      count++;
+    }
+  } catch { /* The sync is already complete if notification storage is unavailable. */ }
+  if (!count) return;
+  const message = count === 1 ? 'تم حفظ العميل الجديد بالسحابة.' :
+    'تم حفظ ' + format.format(count) + ' عملاء جدد بالسحابة.';
+  byId('status').textContent = message;
+  if ('Notification' in window && Notification.permission === 'granted' && 'serviceWorker' in navigator) {
+    navigator.serviceWorker.ready.then(worker => worker.showNotification('موجيتال', {
+      body: message, icon: './icon-192.png', data: { newCustomer: true }
+    })).catch(() => {});
+  }
+}
+
+function syncOnDevice(phrase) {
+  return navigator.locks ? navigator.locks.request('dafter-cloud-sync', () => syncCloud(phrase)) : syncCloud(phrase);
 }
 
 byId('cloudSyncForm').onsubmit = event => {
@@ -227,16 +287,26 @@ byId('cloudSyncForm').onsubmit = event => {
   input.value = '';
   cloudOperation(event.currentTarget, async () => {
     pendingCloudSync = false;
-    await syncCloud(passphrase);
+    await syncOnDevice(passphrase);
     syncPhrase = passphrase;
     const status = byId('cloudAutoStatus');
     status.hidden = false;
     status.textContent = 'المزامنة مفعّلة لهالجلسة.';
+    if (byId('cloudRemember').checked) {
+      await storeCloudDevice(passphrase, cloudSession);
+      rememberedCloud = true;
+      byId('cloudForget').hidden = false;
+      status.textContent = 'المزامنة التلقائية مفعّلة على هالجهاز.';
+    } else if (rememberedCloud) {
+      await removeCloudDevice();
+      rememberedCloud = false;
+      byId('cloudForget').hidden = true;
+    }
   });
 };
 
 async function runPendingCloudSync() {
-  if (!syncPhrase || !pendingCloudSync || cloudBusy) return;
+  if (!database || !syncPhrase || !pendingCloudSync || cloudBusy) return;
   const status = byId('cloudAutoStatus');
   if (!navigator.onLine) {
     status.textContent = 'انحفظت التعديلات على الجهاز. رح تتزامن لما يرجع الاتصال.';
@@ -245,20 +315,36 @@ async function runPendingCloudSync() {
   pendingCloudSync = false;
   await cloudOperation(byId('cloudSyncForm'), async () => {
     try {
-      await syncCloud(syncPhrase);
-      status.textContent = 'انحفظت التعديلات بالسحابة.';
+      await syncOnDevice(syncPhrase);
+      status.textContent = 'السجلات متزامنة مع السحابة.';
     } catch (error) {
-      status.textContent = 'انحفظت التعديلات على الجهاز. راجع المزامنة السحابية.';
+      status.hidden = false;
+      status.textContent = 'السجلات على الجهاز. راجع المزامنة السحابية.';
       throw error;
     }
   });
 }
 
-window.addEventListener('dafter-records-saved', () => {
+function requestCloudSync() {
   pendingCloudSync = true;
   runPendingCloudSync();
+}
+
+window.addEventListener('dafter-records-saved', event => {
+  const id = event.detail?.newCustomerId;
+  if (id) {
+    try { localStorage.setItem(customerUploadPrefix + id, 'pending'); } catch { /* Local records are already saved. */ }
+  }
+  requestCloudSync();
 });
-window.addEventListener('online', runPendingCloudSync);
+window.addEventListener('online', requestCloudSync);
+window.addEventListener('dafter-records-ready', runPendingCloudSync);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && rememberedCloud) requestCloudSync();
+});
+setInterval(() => {
+  if (!document.hidden && rememberedCloud) requestCloudSync();
+}, 60000);
 
 byId('cloudHistory').onclick = () => cloudOperation(byId('cloudAccount'), async () => {
   const path = '/rest/v1/dafter_backup_history';
@@ -304,7 +390,7 @@ byId('cloudPushOn').onclick = () => cloudOperation(byId('cloudAccount'), async (
     method: 'POST', authorized: true, prefer: 'resolution=merge-duplicates',
     body: { endpoint: subscription.endpoint, subscription: subscription.toJSON() }
   });
-  cloudStatus.textContent = 'تفعّلت الإشعارات لهالجهاز. زامن السجلات لتحديث مواعيد التذكير.';
+  cloudStatus.textContent = 'تفعّلت الإشعارات لهالجهاز.';
 });
 
 byId('cloudPushOff').onclick = () => cloudOperation(byId('cloudAccount'), async () => {
@@ -331,4 +417,15 @@ if (cloudCallback.has('access_token')) {
   showRoute({ initializeEditor: true });
 } else {
   try { setCloudSession(JSON.parse(sessionStorage.getItem(cloudSessionKey) || 'null')); } catch { setCloudSession(undefined); }
+  readCloudDevice().then(saved => {
+    if (!saved) return;
+    setCloudSession(saved.session);
+    syncPhrase = saved.phrase;
+    rememberedCloud = true;
+    byId('cloudForget').hidden = false;
+    const status = byId('cloudAutoStatus');
+    status.hidden = false;
+    status.textContent = 'المزامنة التلقائية مفعّلة على هالجهاز.';
+    requestCloudSync();
+  }).catch(() => {});
 }

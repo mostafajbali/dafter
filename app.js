@@ -260,10 +260,10 @@ function recordTransaction(mode, update) {
   });
 }
 
-async function save(update) {
+async function save(update, newCustomerId) {
   records = await recordTransaction('readwrite', update);
   render();
-  window.dispatchEvent(new Event('dafter-records-saved'));
+  window.dispatchEvent(new CustomEvent('dafter-records-saved', { detail: { newCustomerId } }));
 }
 
 function element(tag, text, className) {
@@ -634,7 +634,9 @@ form.onsubmit = async event => {
   submit.disabled = true;
   try {
     const record = normalize({ ...data, password, renewedFrom: previous?.id || current?.renewedFrom, secret: (current || previous)?.secret, customer: (current || previous)?.customer, reference: (current || previous)?.reference, id: current?.id ?? crypto.randomUUID() });
-    await save(store => store.put(record));
+    const newCustomer = record.type === 'sale' && !current && !previous &&
+      !records.some(item => item.type === 'sale' && customerKey(item) === customerKey(record));
+    await save(store => store.put(record), newCustomer ? record.id : undefined);
     if (location.hash === route) {
       byId('status').textContent = 'تم حفظ السجل.';
       location.hash = record.type === 'task' ? '#tasks' : '#customer/' + encodeURIComponent(customerKey(record));
@@ -749,6 +751,7 @@ openDatabase().then(async connection => {
   records = await recordTransaction('readonly');
   render();
   showRoute({ initializeEditor: /^#(?:edit|new|renew)\//.test(location.hash) });
+  window.dispatchEvent(new Event('dafter-records-ready'));
 }).catch(() => {
   byId('status').textContent = 'تعذّر فتح قاعدة البيانات المحلية. تأكد من سماح المتصفح بالتخزين.';
 });
