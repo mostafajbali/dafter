@@ -2,6 +2,8 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://czqwrwxegpsdkrrlvwyg.supabase.co; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#133d32">
 <title>دفتر الشغل | موجيتال</title>
@@ -9,27 +11,32 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./icon-192.png">
-<link rel="stylesheet" href="./style.css?v=17">
+<link rel="stylesheet" href="./style.css?v=18">
+<script src="./i18n.js?v=18" defer></script>
 <script src="./backup.js" defer></script>
-<script src="./app.js" defer></script>
+<script src="./app.js?v=18" defer></script>
 <script src="./cloud-device.js" defer></script>
-<script src="./cloud.js" defer></script>
+<script src="./cloud.js?v=18" defer></script>
 </head>
 <body>
+<a class="skip-link" href="#main-content">انتقل إلى المحتوى</a>
 <div class="app-shell">
 <aside class="sidebar">
 <a class="brand" href="#dashboard">
 <img src="./icon-192.png" alt="" width="44" height="44">
-<span><strong>موجيتال</strong><small lang="en">MOJITAL</small></span>
+<span><strong>موجيتال</strong><small class="brand-translation" lang="en">MOJITAL</small></span>
 </a>
+<a id="add" class="button primary" href="#new">＋ إضافة عميل</a>
 <nav aria-label="التنقل">
 <a href="#dashboard">لوحة التحكم</a>
 <a href="#customers">العملاء</a>
 <a href="#tasks">المهام</a>
 <a href="#reports">التقارير</a>
 </nav>
-<a id="add" class="button primary" href="#new">＋ إضافة عميل</a>
 <div class="utilities">
+<label class="language-picker"><span>اللغة</span>
+<select id="languagePicker"><option value="ar" lang="ar">العربية</option><option value="en" lang="en">English</option></select>
+</label>
 <a class="button secondary cloud-link" href="#cloud">المزامنة السحابية</a>
 <small id="cloudAutoStatus" aria-live="polite" hidden></small>
 <details class="data-menu"><summary>النسخ والإعدادات</summary>
@@ -42,10 +49,10 @@
 </details>
 </div>
 </aside>
-<main>
+<main id="main-content" tabindex="-1">
 <p id="status" role="status"></p>
 <section id="dashboard" class="screen" aria-labelledby="dashboardTitle">
-<header class="page-heading dashboard-heading"><h1 id="dashboardTitle">لوحة التحكم</h1><a class="text-link" href="#reports">التقارير المالية <span aria-hidden="true">←</span></a></header>
+<header class="page-heading dashboard-heading"><h1 id="dashboardTitle">لوحة التحكم</h1><a class="text-link" href="#reports">التقارير المالية <span class="direction-arrow" aria-hidden="true">←</span></a></header>
 <section class="profit-section" aria-labelledby="profitTitle">
 <div class="profit-heading"><h2 id="profitTitle">ملخّص الأرباح</h2><p>بحسب تاريخ البيع</p></div>
 <div class="profit-grid">
@@ -74,7 +81,7 @@
 <div id="paymentDueGroup" class="follow-up-group"><h3>الدفعات المستحقة</h3><div id="paymentList"></div></div>
 </section>
 <section class="panel recent-panel">
-<header class="panel-heading"><h2>أحدث الاشتراكات</h2><a class="text-link" href="#customers">كل العملاء <span aria-hidden="true">←</span></a></header>
+<header class="panel-heading"><h2>أحدث الاشتراكات</h2><a class="text-link" href="#customers">كل العملاء <span class="direction-arrow" aria-hidden="true">←</span></a></header>
 <div id="recentList"></div>
 </section>
 </div>
@@ -148,7 +155,7 @@
 <section id="editor" class="screen" hidden>
 <a id="cancel" class="back-link" href="#customers">إلغاء والعودة</a>
 <header class="page-heading"><h1 id="formTitle">إضافة عميل واشتراك</h1></header>
-<form id="form">
+<form id="form" aria-labelledby="formTitle">
 <input name="type" type="hidden" value="sale">
 <section class="panel">
 <h2 id="entryHeading">العميل والتفعيل</h2>
@@ -220,7 +227,7 @@
 </footer>
 </main>
 </div>
-<dialog id="backupDialog">
+<dialog id="backupDialog" aria-labelledby="backupTitle">
 <form id="backupForm">
 <h2 id="backupTitle">تنزيل نسخة مشفّرة</h2>
 <label>عبارة حماية النسخة<input id="backupPassphrase" type="password" autocomplete="off" required></label>

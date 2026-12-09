@@ -1,5 +1,5 @@
-const cacheName = 'dafter-shell-v17';
-const files = ['./', './index.html', './style.css?v=17', './backup.js', './app.js', './cloud-device.js', './cloud.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', './whatsapp.png'];
+const cacheName = 'dafter-shell-v18';
+const files = ['./', './index.html', './style.css?v=18', './i18n.js?v=18', './backup.js', './app.js?v=18', './cloud-device.js', './cloud.js?v=18', './manifest.webmanifest', './icon-192.png', './icon-512.png', './whatsapp.png'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(files.map(file => new Request(file, { cache: 'reload' })))));
 });
@@ -18,13 +18,28 @@ self.addEventListener('fetch', event => {
   }
 });
 
+const preferenceUrl = new URL('./notification-language', self.registration.scope).href;
+const preferences = 'dafter-preferences';
+self.addEventListener('message', event => {
+  if (event.data?.type !== 'dafter-language' || !['ar', 'en'].includes(event.data.locale)) return;
+  event.waitUntil(caches.open(preferences).then(cache => cache.put(preferenceUrl, new Response(event.data.locale))));
+});
+
 self.addEventListener('push', event => {
   let message;
   try { message = event.data?.json(); } catch { /* Use a generic message. */ }
-  event.waitUntil(self.registration.showNotification('موجيتال · تذكير اشتراك', {
-    body: typeof message?.body === 'string' ? message.body : 'افتح موجيتال لمراجعة الاشتراكات.',
-    icon: './icon-192.png'
-  }));
+  event.waitUntil((async () => {
+    const cache = await caches.open(preferences);
+    const stored = await cache.match(preferenceUrl);
+    const english = stored && await stored.text() === 'en';
+    const body = typeof message?.body === 'string' ? message.body : '';
+    const due = body.match(/^في اشتراك يحتاج متابعة بتاريخ (\d{4}-\d{2}-\d{2})\./);
+    await self.registration.showNotification(english ? 'MOJITAL · Subscription reminder' : 'موجيتال · تذكير اشتراك', {
+      body: english ? (due ? 'A subscription needs attention on ' + due[1] + '. Open MOJITAL for details.' :
+        'Open MOJITAL to review subscriptions.') : body || 'افتح موجيتال لمراجعة الاشتراكات.',
+      lang: english ? 'en' : 'ar', dir: english ? 'ltr' : 'rtl', icon: './icon-192.png'
+    });
+  })());
 });
 
 self.addEventListener('notificationclick', event => {
