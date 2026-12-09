@@ -248,3 +248,22 @@ a.list-row:hover { background: #f4f8f3; }
   .stats { margin-bottom: 16px; }
   #editor #form > .primary { width: 100%; }
 }
+
+main { display: flex; flex-direction: column; }
+.site-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin-top: auto;
+  padding: 20px 0 0;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: .85rem;
+  line-height: 1.55;
+}
+.screen:not([hidden]) { margin-bottom: 28px; }
+.site-footer p:first-child { color: var(--dark); font-weight: 650; }
+.footer-contact { gap: 8px; border: 1px solid var(--line); background: #edf4eb; color: var(--dark); }
+.footer-contact:hover { background: #e0ede0; }
