@@ -62,9 +62,12 @@ test('dashboard stays readable across screen sizes', async () => {
     }
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(new URL('#dashboard', base).href);
-    const renewals = await page.locator('#reminders').boundingBox();
     const navigation = await page.locator('nav').boundingBox();
-    assert(renewals.y < navigation.y, 'renewals should start above the mobile navigation');
+    const brand = await page.locator('.brand').boundingBox();
+    const heading = await page.locator('#dashboardTitle').boundingBox();
+    assert(brand.y + brand.height <= navigation.y, 'navigation should sit below the brand');
+    assert(navigation.y + navigation.height <= heading.y, 'navigation should sit above the dashboard');
+    assert.equal(await page.locator('nav a').count(), 4);
     assert.equal(await page.locator('.footer-contact').getAttribute('href'), 'https://wa.me/972595845086');
     await page.locator('.footer-contact img').evaluate(image => image.decode());
     assert.deepEqual(errors, []);
