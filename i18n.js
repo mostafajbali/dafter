@@ -3,6 +3,7 @@ const english = {
   "موجيتال": "MOJITAL",
   "التنقل": "Main navigation",
   "لوحة التحكم": "Dashboard",
+  "مرحباً بعودتك": "Welcome back",
   "العملاء": "Customers",
   "المهام": "Tasks",
   "التقارير": "Reports",

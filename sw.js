@@ -1,5 +1,5 @@
-const cacheName = 'dafter-shell-v18';
-const files = ['./', './index.html', './style.css?v=18', './i18n.js?v=18', './backup.js', './app.js?v=18', './cloud-device.js', './cloud.js?v=18', './manifest.webmanifest', './icon-192.png', './icon-512.png', './whatsapp.png'];
+const cacheName = 'dafter-shell-v20';
+const files = ['./', './index.html', './style.css?v=20', './i18n.js?v=20', './backup.js', './app.js?v=19', './cloud-device.js', './cloud.js?v=18', './manifest.webmanifest', './icon-192.png', './icon-512.png', './whatsapp.png', './assets/noto-sans-arabic.woff2', './assets/dashboard-welcome.webp'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(files.map(file => new Request(file, { cache: 'reload' })))));
 });

@@ -8,7 +8,7 @@ const { chromium } = require('playwright');
 
 const mime = {
   '.css': 'text/css', '.html': 'text/html', '.js': 'text/javascript',
-  '.png': 'image/png', '.webmanifest': 'application/manifest+json'
+  '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json'
 };
 const root = path.resolve(__dirname, '..');
 let server;
@@ -22,7 +22,7 @@ before(async () => {
       const pathname = new URL(request.url, 'http://localhost').pathname;
       const file = pathname === '/' ? 'index.html' : pathname.slice(1);
       const type = mime[path.extname(file)];
-      if (!type || !/^[\w.-]+$/.test(file)) {
+      if (!type || (!/^[\w.-]+$/.test(file) && !['assets/noto-sans-arabic.woff2', 'assets/dashboard-welcome.webp'].includes(file))) {
         response.writeHead(404).end();
         return;
       }
@@ -55,6 +55,7 @@ test('dashboard stays readable across screen sizes', async () => {
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(base);
     await page.locator('#renewalsEmpty').waitFor();
+    assert((await page.evaluate(() => document.fonts.load('14px "Noto Sans Arabic"', 'العربية').then(fonts => fonts.length))) > 0);
     assert.equal(await page.locator('#paymentDueGroup').isVisible(), false);
     for (const width of [320, 390, 768, 1024, 1440]) {
       await page.setViewportSize({ width, height: 844 });
@@ -64,8 +65,25 @@ test('dashboard stays readable across screen sizes', async () => {
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, fragment);
       }
     }
+    await page.goto(new URL('#dashboard', base).href);
+    const sidebar = await page.locator('.sidebar').boundingBox();
+    const welcome = await page.locator('.dashboard-welcome').boundingBox();
+    const stats = await page.locator('#dashboard .stats').boundingBox();
+    const renewals = await page.locator('#reminders').boundingBox();
+    const payments = await page.locator('#payments').boundingBox();
+    assert(sidebar.x >= welcome.x + welcome.width, 'Arabic navigation should sit to the right');
+    assert(welcome.y + welcome.height <= stats.y && stats.y + stats.height <= renewals.y);
+    assert.equal(renewals.y, payments.y, 'renewals and payments should share a desktop row');
+    assert(renewals.x > payments.x, 'renewals should start the row in Arabic');
+    await page.locator('#languagePicker').selectOption('en');
+    assert((await page.locator('.sidebar').boundingBox()).x < (await page.locator('.dashboard-welcome').boundingBox()).x);
+    await page.locator('#languagePicker').selectOption('ar');
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(new URL('#dashboard', base).href);
+    const mobileRenewals = await page.locator('#reminders').boundingBox();
+    const mobilePayments = await page.locator('#payments').boundingBox();
+    assert(mobileRenewals.y + mobileRenewals.height <= mobilePayments.y);
+
     const navigation = await page.locator('nav').boundingBox();
     const brand = await page.locator('.brand').boundingBox();
     const heading = await page.locator('#dashboardTitle').boundingBox();
@@ -94,6 +112,8 @@ test('a new customer appears in the dashboard and customer search', async () => 
     await page.locator('[name=paid]').fill('4');
     await page.locator('#form [type=submit]').click();
     await page.locator('#detailTitle').getByText('0790000000', { exact: true }).waitFor();
+    await page.locator('.detail-payments').getByRole('heading', { name: 'الدفعات' }).waitFor();
+    await page.locator('.detail-payments').getByText('مدفوع جزئياً', { exact: true }).waitFor();
     await page.locator('nav a[href="#dashboard"]').click();
     await page.locator('#reminderList').getByText('0790000000', { exact: true }).waitFor();
     await page.locator('#paymentList').getByText('0790000000', { exact: true }).waitFor();

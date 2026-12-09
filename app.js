@@ -304,7 +304,7 @@ function reminderAction(record) {
   button.onclick = () => {
     let recipient = phone;
     if (!/^(?:\+|00)/.test(record.whatsapp)) {
-      const input = prompt('تأكد من رقم واتساب الدولي مع رمز الدولة.', record.whatsapp);
+      const input = prompt(t('تأكد من رقم واتساب الدولي مع رمز الدولة.'), record.whatsapp);
       if (!input) return;
       recipient = phoneKey(input);
       if (!/^(?:\+|00)/.test(input.trim()) || !/^[1-9]\d{6,14}$/.test(recipient)) {
@@ -447,7 +447,7 @@ function renderCustomer(key) {
   const heading = element('h1', group.length ? customerLabel(group[0]) : t('العميل غير موجود'));
   heading.id = 'detailTitle';
   heading.dir = 'auto';
-  const header = element('header', '', 'page-heading');
+  const header = element('header', '', group.length ? 'page-heading detail-heading' : 'page-heading');
   header.append(heading);
   detail.replaceChildren(header);
   if (group[0]?.whatsapp) {
@@ -456,6 +456,7 @@ function renderCustomer(key) {
   for (const record of group) {
     const card = element('article', '', 'panel detail-card');
     const facts = element('dl', '', 'facts');
+    const paymentFacts = element('dl', '', 'facts');
     const time = timeline(record);
     const url = supplierLink(record.supplierUrl);
     let supplier = record.supplier;
@@ -469,7 +470,7 @@ function renderCustomer(key) {
       supplier.target = '_blank';
       supplier.rel = 'noopener noreferrer';
     }
-    for (const [label, value] of [
+    for (const [label, value, destination = facts] of [
       [t('الخدمة'), record.title === (plans[record.plan] || record.customPlan || record.title) ? '' : record.title],
       [t('تاريخ البيع'), salesDate(record)], [t('تاريخ التفعيل'), record.date], [t('وقت التفعيل'), record.time],
       [t('تاريخ الانتهاء'), time?.end], [t('مدّة الاشتراك'), time && t('{count} يوم', { count: format.format(time.total) })],
@@ -477,13 +478,13 @@ function renderCustomer(key) {
       [t('المورّد أو المنصّة'), supplier], [t('إيميل التفعيل'), record.email],
       [t('كلمة المرور'), record.password || (record.secret ? t('أعد إدخال كلمة المرور من شاشة التعديل لعرضها.') : '')],
       [t('مرجع كلمة المرور'), record.reference], [t('البيانات الإضافية'), record.extra], [t('ملاحظات'), record.notes],
-      [t('سعر الشراء من المورّد (جملة)'), money(record.wholesale, record.currency)], [t('العملة'), record.currency],
-      [t('سعر البيع'), money(record.salePrice, record.currency)],
-      [t('الربح'), money(profit(record), record.currency)],
-      [t('المبلغ الإجمالي'), money(record.amount, record.currency)],
-      [t('المبلغ المقبوض'), money(payment(record)?.paid ?? null, record.currency)],
-      [t('المبلغ المتبقي'), money(payment(record)?.due ?? null, record.currency)],
-      [t('حالة الدفع'), payment(record) ? payment(record).due <= 0 ? t('مدفوع') : payment(record).paid > 0 ? t('مدفوع جزئياً') : t('غير مدفوع') : t('دفعة غير مسجّلة')]
+      [t('سعر الشراء من المورّد (جملة)'), money(record.wholesale, record.currency), paymentFacts], [t('العملة'), record.currency, paymentFacts],
+      [t('سعر البيع'), money(record.salePrice, record.currency), paymentFacts],
+      [t('الربح'), money(profit(record), record.currency), paymentFacts],
+      [t('المبلغ الإجمالي'), money(record.amount, record.currency), paymentFacts],
+      [t('المبلغ المقبوض'), money(payment(record)?.paid ?? null, record.currency), paymentFacts],
+      [t('المبلغ المتبقي'), money(payment(record)?.due ?? null, record.currency), paymentFacts],
+      [t('حالة الدفع'), payment(record) ? payment(record).due <= 0 ? t('مدفوع') : payment(record).paid > 0 ? t('مدفوع جزئياً') : t('غير مدفوع') : t('دفعة غير مسجّلة'), paymentFacts]
     ]) {
       if (!value) continue;
       const fact = element('div', '');
@@ -491,9 +492,17 @@ function renderCustomer(key) {
       description.dir = 'auto';
       description.append(value);
       fact.append(element('dt', label), description);
-      facts.append(fact);
+      destination.append(fact);
     }
-    card.append(element('h2', planLabel(record)), remainingBadge(record), recordActions(record), facts);
+    const summary = element('div', '', 'subscription-heading');
+    summary.append(element('h2', planLabel(record)), remainingBadge(record));
+    card.append(summary, recordActions(record));
+    if (paymentFacts.childElementCount) {
+      const paymentPanel = element('section', '', 'detail-payments');
+      paymentPanel.append(element('h3', t('الدفعات')), paymentFacts);
+      card.append(paymentPanel);
+    }
+    card.append(facts);
     detail.append(card);
   }
 }
