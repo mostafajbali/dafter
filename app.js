@@ -595,6 +595,12 @@ function openEditor(record, type, groupKey, renewal) {
   updateFields();
 }
 
+function renderWorkspaceTitle(section) {
+  byId('workspaceTitle').textContent = section.id === 'detail'
+    ? t('تفاصيل العميل')
+    : byId(section.getAttribute('aria-labelledby')).textContent;
+}
+
 function showRoute({ initializeEditor = false, focus = false } = {}) {
   const [route, encoded] = location.hash.slice(1).split('/');
   let id;
@@ -609,6 +615,7 @@ function showRoute({ initializeEditor = false, focus = false } = {}) {
   }
   for (const section of document.querySelectorAll('.screen')) section.hidden = section.id !== screen;
   if (screen === 'detail') renderCustomer(id);
+  renderWorkspaceTitle(byId(screen));
   const nav = screen === 'detail' || (screen === 'editor' && fields.type.value === 'sale') ? 'customers'
     : screen === 'editor' ? 'tasks' : screen;
   for (const anchor of document.querySelectorAll('nav a')) {
@@ -645,6 +652,7 @@ document.addEventListener('dafter-language-changed', event => {
   if (!byId('editor').hidden) updateFields();
   render();
   if (location.hash.startsWith('#customer/')) showRoute();
+  else renderWorkspaceTitle(document.querySelector('.screen:not([hidden])'));
 });
 form.addEventListener('input', updateFields);
 form.onsubmit = async event => {

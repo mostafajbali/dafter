@@ -5,6 +5,7 @@ const english = {
   "لوحة التحكم": "Dashboard",
   "مرحباً بعودتك": "Welcome back",
   "العملاء": "Customers",
+  "تفاصيل العميل": "Customer details",
   "المهام": "Tasks",
   "التقارير": "Reports",
   "＋ إضافة عميل": "＋ Add customer",

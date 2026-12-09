@@ -73,9 +73,12 @@ test('dashboard stays readable across screen sizes', async () => {
     const payments = await page.locator('#payments').boundingBox();
     assert(sidebar.x >= welcome.x + welcome.width, 'Arabic navigation should sit to the right');
     assert(welcome.y + welcome.height <= stats.y && stats.y + stats.height <= renewals.y);
+    assert.equal(await page.locator('#workspaceTitle').textContent(), 'لوحة التحكم');
     assert.equal(renewals.y, payments.y, 'renewals and payments should share a desktop row');
     assert(renewals.x > payments.x, 'renewals should start the row in Arabic');
     await page.locator('#languagePicker').selectOption('en');
+    assert.equal(await page.locator('#workspaceTitle').textContent(), 'Dashboard');
+    assert((await page.locator('#reminders').boundingBox()).x < (await page.locator('#payments').boundingBox()).x);
     assert((await page.locator('.sidebar').boundingBox()).x < (await page.locator('.dashboard-welcome').boundingBox()).x);
     await page.locator('#languagePicker').selectOption('ar');
     await page.setViewportSize({ width: 390, height: 844 });
@@ -149,6 +152,7 @@ test('language and direction persist while customer input and data keep their me
     assert.equal(await page.locator('[name=whatsapp]').inputValue(), '0790000002');
     await page.getByRole('button', { name: 'Save record' }).click();
     await page.locator('#detailTitle').getByText('0790000002', { exact: true }).waitFor();
+    assert.equal(await page.locator('#workspaceTitle').textContent(), 'Customer details');
     await page.getByRole('heading', { name: 'Shared monthly subscription' }).waitFor();
     await page.reload();
     assert.equal(await page.locator('html').getAttribute('lang'), 'en');
@@ -158,6 +162,13 @@ test('language and direction persist while customer input and data keep their me
       for (const tab of ['dashboard', 'customers', 'tasks', 'reports', 'cloud', 'new']) {
         await page.goto(new URL('#' + tab, base).href);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, tab);
+        const title = page.locator('#workspaceTitle');
+        assert.equal(await title.textContent(), await page.locator('.screen:not([hidden]) h1').textContent());
+        assert(await title.isVisible());
+        const controls = await page.locator('.workspace-controls').boundingBox();
+        const label = await title.boundingBox();
+        assert(label.y + label.height <= controls.y || label.x + label.width <= controls.x,
+          'the title and controls should not overlap');
       }
     }
     await page.locator('#languagePicker').selectOption('ar');
@@ -330,6 +341,117 @@ test('required-field messages follow the selected language', async () => {
     await phone.fill('0790000005');
     await submit.click();
     await page.locator('#detailTitle').getByText('0790000005', { exact: true }).waitFor();
+  } finally {
+    await page.close();
+  }
+});
+
+test('subscription edits, payment, renewal, reporting, and deletion work together', async () => {
+  const page = await browser.newPage({ timezoneId: 'UTC' });
+  try {
+    const errors = [];
+    const failedAssets = [];
+    page.on('pageerror', error => errors.push(error.message));
+    page.on('console', message => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    page.on('response', response => {
+      if (response.url().startsWith(base) && response.status() >= 400) failedAssets.push(response.status());
+    });
+    await page.clock.setFixedTime(new Date('2026-12-09T12:00:00Z'));
+    await page.goto(base);
+    await page.locator('#renewalsEmpty').waitFor();
+    await page.locator('#languagePicker').selectOption('en');
+    await page.locator('#add').click();
+    await page.locator('[name=whatsapp]').fill('0790000099');
+    await page.locator('[name=duration]').fill('2');
+    await page.locator('[name=unit]').selectOption('days');
+    await page.locator('[name=wholesale]').fill('40');
+    await page.locator('[name=salePrice]').fill('75');
+    await page.locator('[name=currency]').fill('USD');
+    await page.locator('[name=paid]').fill('20');
+    await page.locator('#form [type=submit]').click();
+    await page.locator('.detail-payments').getByText('Partially paid', { exact: true }).waitFor();
+    await page.locator('nav a[href="#dashboard"]').click();
+    await page.locator('#paymentList a[href^="#edit/"]').click();
+    await page.locator('[name=paid]').fill('75');
+    await page.locator('[name=title]').fill('Updated service');
+    await page.locator('#form [type=submit]').click();
+    await page.locator('.detail-payments').getByText('Paid', { exact: true }).waitFor();
+    await page.locator('.detail-card').getByText('Updated service', { exact: true }).waitFor();
+    await page.locator('nav a[href="#reports"]').click();
+    await page.locator('#reportResults .facts > div').filter({ has: page.getByText('Profit', { exact: true }) }).getByText('35', { exact: true }).waitFor();
+    await page.locator('#reportFrom').fill('2026-12-10');
+    await page.locator('#reportResults .empty').waitFor();
+    await page.locator('nav a[href="#dashboard"]').click();
+    assert.equal(await page.locator('#paymentDueGroup').isVisible(), false);
+    await page.locator('#reminders a[href^="#renew/"]').click();
+    await page.getByRole('heading', { name: 'Renew subscription', exact: true }).waitFor();
+    assert.equal(await page.locator('[name=date]').inputValue(), '2026-12-11');
+    assert.equal(await page.locator('[name=paid]').inputValue(), '');
+    await page.locator('#form [type=submit]').click();
+    await page.locator('.detail-card').nth(1).waitFor();
+    assert.equal(await page.locator('.detail-card').count(), 2);
+    for (let remaining = 2; remaining > 0; remaining--) {
+      page.once('dialog', dialog => dialog.accept());
+      await page.locator('.detail-card').first().getByRole('button', { name: 'Delete', exact: true }).click();
+      await page.locator('.detail-card').nth(remaining - 1).waitFor({ state: 'hidden' });
+    }
+    await page.locator('#customers').waitFor();
+    await page.locator('#search').fill('0790000099');
+    await page.locator('#records .empty').waitFor();
+    assert.deepEqual(failedAssets, []);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('tasks can be created, completed, edited and deleted', async () => {
+  const page = await browser.newPage();
+  try {
+    await page.goto(base);
+    await page.locator('#renewalsEmpty').waitFor();
+    await page.locator('#languagePicker').selectOption('en');
+    await page.locator('nav a[href="#tasks"]').click();
+    await page.locator('#tasks a[href="#new-task"]').click();
+    await page.locator('[name=title]').fill('First test task');
+    await page.locator('#form [type=submit]').click();
+    await page.locator('#taskList').getByText('First test task', { exact: true }).waitFor();
+    await page.locator('#taskList a[href^="#edit/"]').click();
+    await page.locator('[name=title]').fill('Completed test task');
+    await page.locator('[name=state]').selectOption('done');
+    await page.locator('#form [type=submit]').click();
+    await page.locator('#taskList').getByText('Completed test task', { exact: true }).waitFor();
+    await page.locator('nav a[href="#dashboard"]').click();
+    assert.equal(await page.locator('#done').textContent(), '1');
+    await page.locator('nav a[href="#tasks"]').click();
+    page.once('dialog', dialog => dialog.accept());
+    await page.locator('#taskList').getByRole('button', { name: 'Delete', exact: true }).click();
+    await page.locator('#taskList .empty').waitFor();
+  } finally {
+    await page.close();
+  }
+});
+
+test('denied cloud sign-in preserves the signed-out state', async () => {
+  const page = await browser.newPage();
+  try {
+    let refused;
+    await page.route('https://czqwrwxegpsdkrrlvwyg.supabase.co/**', async route => {
+      refused = new URL(route.request().url()).pathname;
+      await route.fulfill({ status: 401, json: { message: 'Fixture denied access' } });
+    });
+    await page.goto(new URL('#cloud', base).href);
+    await page.locator('#cloudEmail').fill('denied@example.test');
+    await page.locator('#cloudLoginPassword').fill('fictional-password');
+    await page.locator('#cloudSignIn button').click();
+    await page.waitForFunction(() => document.getElementById('cloudStatus').textContent.trim() &&
+      !document.querySelector('#cloudSignIn button').disabled);
+    assert.equal(refused, '/auth/v1/token');
+    assert(await page.locator('#cloudSignIn').isVisible());
+    assert.equal(await page.locator('#cloudAccount').isVisible(), false);
+    assert.equal(await page.evaluate(() => localStorage.getItem('dafter-cloud-session')), null);
   } finally {
     await page.close();
   }
