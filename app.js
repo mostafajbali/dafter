@@ -366,7 +366,9 @@ function render() {
   const today = localDateTime().slice(0, 10);
   renderRows(byId('dueToday'), pending.filter(record => endDate(record) === today).map(followUpRow), 'ما في تجديدات اليوم.');
   renderRows(byId('reminderList'), pending.filter(record => endDate(record) !== today).map(followUpRow), 'ما في تجديدات قريبة.');
-  renderRows(byId('expiredList'), sales.filter(record => timeline(record)?.ended && !renewed.has(record.id)).map(followUpRow), 'ما في اشتراكات منتهية بانتظار التجديد.');
+  const expired = sales.filter(record => timeline(record)?.ended && !renewed.has(record.id));
+  byId('expiredCount').textContent = format.format(expired.length);
+  renderRows(byId('expiredList'), expired.map(followUpRow), 'ما في اشتراكات منتهية بانتظار التجديد.');
   const balances = Array.from(financialTotals(sales), ([currency, row]) => row.tracked ?
     summaryCard(currency, [['المقبوض', row.paid], ['المتبقي', row.due]]) : null).filter(Boolean);
   renderRows(byId('paymentSummary'), balances, 'ما في دفعات مسجّلة.');
@@ -590,7 +592,11 @@ function showRoute({ initializeEditor = false } = {}) {
     if (anchor.hash === '#' + nav) anchor.setAttribute('aria-current', 'page');
     else anchor.removeAttribute('aria-current');
   }
+  const cloudLink = document.querySelector('.cloud-link');
+  if (screen === 'cloud') cloudLink.setAttribute('aria-current', 'page');
+  else cloudLink.removeAttribute('aria-current');
   if (initializeEditor) {
+    document.querySelector('.data-menu').open = false;
     window.scrollTo(0, 0);
     if (route === 'reminder-list') byId('reminders').scrollIntoView({ block: 'start' });
   }
