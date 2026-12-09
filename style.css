@@ -265,5 +265,23 @@ main { display: flex; flex-direction: column; }
 }
 .screen:not([hidden]) { margin-bottom: 28px; }
 .site-footer p:first-child { color: var(--dark); font-weight: 650; }
-.footer-contact { gap: 8px; border: 1px solid var(--line); background: #edf4eb; color: var(--dark); }
-.footer-contact:hover { background: #e0ede0; }
+.footer-contact {
+  gap: 10px;
+  padding: 6px 12px 6px 7px;
+  border: 1px solid #d6e8dc;
+  border-radius: 14px;
+  background: #edf7ef;
+  color: #174f34;
+}
+.footer-contact:hover { background: #dff1e3; border-color: #a9cfb4; }
+.footer-contact-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #146744;
+}
+.footer-contact-text { display: grid; gap: 2px; line-height: 1.2; }
+.footer-contact-text bdi { color: #36574a; font-size: .78rem; font-variant-numeric: tabular-nums; }
