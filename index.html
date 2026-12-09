@@ -63,14 +63,15 @@
 <div class="dashboard-grid">
 <section class="panel" id="reminders">
 <header class="panel-heading"><h2>تجديدات الاشتراكات</h2></header>
-<div class="follow-up-group"><h3>تنتهي اليوم</h3><div id="dueToday"></div></div>
-<div class="follow-up-group"><h3>تنتهي خلال ٣ أيام</h3><div id="reminderList"></div></div>
+<p id="renewalsEmpty" class="empty" hidden>ما في اشتراكات بحاجة لتجديد حالياً.</p>
+<div id="dueTodayGroup" class="follow-up-group"><h3>تنتهي اليوم</h3><div id="dueToday"></div></div>
+<div id="upcomingGroup" class="follow-up-group"><h3>تنتهي خلال ٣ أيام</h3><div id="reminderList"></div></div>
 <details class="follow-up-group expired-group"><summary>منتهية وبانتظار التجديد <span id="expiredCount" class="count-pill"></span></summary><div id="expiredList"></div></details>
 </section>
 <section class="panel" id="payments">
 <header class="panel-heading"><h2>الدفعات</h2></header>
 <div id="paymentSummary"></div>
-<div class="follow-up-group"><h3>الدفعات المستحقة</h3><div id="paymentList"></div></div>
+<div id="paymentDueGroup" class="follow-up-group"><h3>الدفعات المستحقة</h3><div id="paymentList"></div></div>
 </section>
 <section class="panel recent-panel">
 <header class="panel-heading"><h2>أحدث الاشتراكات</h2><a class="text-link" href="#customers">كل العملاء <span aria-hidden="true">←</span></a></header>

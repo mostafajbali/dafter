@@ -364,15 +364,23 @@ function render() {
   const pending = due.filter(record => !renewed.has(record.id));
   byId('dueCount').textContent = format.format(pending.length);
   const today = localDateTime().slice(0, 10);
-  renderRows(byId('dueToday'), pending.filter(record => endDate(record) === today).map(followUpRow), 'ما في تجديدات اليوم.');
-  renderRows(byId('reminderList'), pending.filter(record => endDate(record) !== today).map(followUpRow), 'ما في تجديدات قريبة.');
+  const dueToday = pending.filter(record => endDate(record) === today);
+  const upcoming = pending.filter(record => endDate(record) !== today);
   const expired = sales.filter(record => timeline(record)?.ended && !renewed.has(record.id));
+  byId('dueTodayGroup').hidden = dueToday.length === 0;
+  byId('upcomingGroup').hidden = upcoming.length === 0;
+  byId('renewalsEmpty').hidden = pending.length + expired.length > 0;
+  byId('expiredList').parentElement.hidden = expired.length === 0;
   byId('expiredCount').textContent = format.format(expired.length);
-  renderRows(byId('expiredList'), expired.map(followUpRow), 'ما في اشتراكات منتهية بانتظار التجديد.');
+  renderRows(byId('dueToday'), dueToday.map(followUpRow), '');
+  renderRows(byId('reminderList'), upcoming.map(followUpRow), '');
+  renderRows(byId('expiredList'), expired.map(followUpRow), '');
   const balances = Array.from(financialTotals(sales), ([currency, row]) => row.tracked ?
     summaryCard(currency, [['المقبوض', row.paid], ['المتبقي', row.due]]) : null).filter(Boolean);
   renderRows(byId('paymentSummary'), balances, 'ما في دفعات مسجّلة.');
-  renderRows(byId('paymentList'), sales.filter(record => payment(record)?.due > 0).map(record => {
+  const unpaid = sales.filter(record => payment(record)?.due > 0);
+  byId('paymentDueGroup').hidden = unpaid.length === 0;
+  renderRows(byId('paymentList'), unpaid.map(record => {
     const row = element('article', '', 'follow-up-row');
     row.append(subscriptionRow(record, 'المتبقي ' + money(payment(record).due, record.currency)),
       link('تسجيل دفعة', '#edit/' + encodeURIComponent(record.id), 'button secondary'));

@@ -1,0 +1,10 @@
+{
+  "name": "mojital-dafter",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/browser.test.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1"
+  }
+}

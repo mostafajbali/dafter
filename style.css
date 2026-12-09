@@ -285,3 +285,23 @@ main { display: flex; flex-direction: column; }
 }
 .footer-contact-text { display: grid; gap: 2px; line-height: 1.2; }
 .footer-contact-text bdi { color: #36574a; font-size: .78rem; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 700px) {
+  .dashboard-heading { margin-bottom: 12px; }
+  .profit-section { margin-bottom: 12px; }
+  .profit-grid, .stats { gap: 8px; }
+  .profit-card { padding: 10px 12px; }
+  .profit-values { margin-top: 6px; }
+  .stats .metric {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px;
+    min-height: 50px;
+    padding: 8px 10px;
+    border-radius: 12px;
+  }
+  .stats .metric span { font-size: .78rem; }
+  .stats .metric strong { font-size: 1.22rem; }
+  .dashboard-grid { gap: 12px; }
+}
