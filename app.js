@@ -253,8 +253,11 @@ function recordTransaction(mode, update) {
   return new Promise((resolve, reject) => {
     const transaction = database.transaction('records', mode);
     const store = transaction.objectStore('records');
-    update?.(store);
-    const result = store.getAll();
+    let result;
+    const readRecords = () => { result = store.getAll(); };
+    const request = update?.(store);
+    if (request) request.addEventListener('success', readRecords);
+    else readRecords();
     transaction.oncomplete = () => resolve(result.result.map(normalize));
     transaction.onabort = () => reject(transaction.error);
   });
@@ -335,6 +338,32 @@ function followUpRow(record) {
   return row;
 }
 
+function settlePaymentButton(record) {
+  const button = element('button', t('تم الدفع'), 'primary');
+  button.onclick = async () => {
+    if (!confirm(t('تأكيد تسديد كامل المبلغ المتبقي؟'))) return;
+    button.disabled = true;
+    try {
+      await save(store => {
+        const request = store.get(record.id);
+        request.onsuccess = () => {
+          const current = request.result;
+          if (!current || current.type !== 'sale') return;
+          const amounts = payment(current);
+          if (amounts?.due > 0) store.put({ ...current, paid: String(amounts.total) });
+        };
+        return request;
+      });
+      byId('status').textContent = t('تم حفظ السداد الكامل.');
+    } catch {
+      byId('status').textContent = t('تعذّر حفظ السداد.');
+    } finally {
+      button.disabled = false;
+    }
+  };
+  return button;
+}
+
 function renderRows(container, rows, emptyMessage) {
   container.replaceChildren(...(rows.length ? rows : [element('p', emptyMessage, 'empty')]));
 }
@@ -383,8 +412,10 @@ function render() {
   byId('paymentDueGroup').hidden = unpaid.length === 0;
   renderRows(byId('paymentList'), unpaid.map(record => {
     const row = element('article', '', 'follow-up-row');
-    row.append(subscriptionRow(record, t('المتبقي {amount}', { amount: money(payment(record).due, record.currency) })),
+    const actions = element('div', '', 'actions');
+    actions.append(settlePaymentButton(record),
       link(t('تسجيل دفعة'), '#edit/' + encodeURIComponent(record.id), 'button secondary'));
+    row.append(subscriptionRow(record, t('المتبقي {amount}', { amount: money(payment(record).due, record.currency) })), actions);
     return row;
   }), t('ما في دفعات مستحقة مسجّلة.'));
   renderRows(byId('recentList'), sales.slice(0, 5).map(record => subscriptionRow(record)), t('أضف أول عميل عشان يظهر اشتراكه هون.'));

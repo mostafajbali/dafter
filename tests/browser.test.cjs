@@ -126,6 +126,18 @@ test('a new customer appears in the dashboard and customer search', async () => 
     await page.locator('#records').getByText('0790000000', { exact: true }).waitFor();
     await page.reload();
     await page.locator('#records').getByText('0790000000', { exact: true }).waitFor();
+    await page.locator('nav a[href="#dashboard"]').click();
+    const settle = page.locator('#paymentList').getByRole('button', { name: 'تم الدفع' });
+    page.once('dialog', dialog => dialog.dismiss());
+    await settle.click();
+    assert(await settle.isVisible());
+    page.once('dialog', dialog => dialog.accept());
+    await settle.click();
+    await page.locator('#status').getByText('تم حفظ السداد الكامل.').waitFor();
+    await page.locator('#paymentDueGroup').waitFor({ state: 'hidden' });
+    await page.reload();
+    await page.locator('#recentList').getByText('0790000000', { exact: true }).click();
+    await page.locator('.detail-payments').getByText('مدفوع', { exact: true }).waitFor();
   } finally {
     await page.close();
   }
