@@ -59,7 +59,7 @@ test('dashboard stays readable across screen sizes', async () => {
     assert.equal(await page.locator('#paymentDueGroup').isVisible(), false);
     for (const width of [320, 390, 768, 1024, 1440]) {
       await page.setViewportSize({ width, height: 844 });
-      for (const [fragment, screen] of [['dashboard', 'dashboard'], ['customers', 'customers'], ['reports', 'reports'], ['new', 'editor']]) {
+      for (const [fragment, screen] of [['dashboard', 'dashboard'], ['customers', 'customers'], ['inventory', 'inventory'], ['reports', 'reports'], ['new', 'editor']]) {
         await page.goto(new URL('#' + fragment, base).href);
         await page.locator('#' + screen).waitFor();
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, fragment);
@@ -92,7 +92,7 @@ test('dashboard stays readable across screen sizes', async () => {
     const heading = await page.locator('#dashboardTitle').boundingBox();
     assert(brand.y + brand.height <= navigation.y, 'navigation should sit below the brand');
     assert(navigation.y + navigation.height <= heading.y, 'navigation should sit above the dashboard');
-    assert.equal(await page.locator('nav a').count(), 4);
+    assert.equal(await page.locator('nav a').count(), 5);
     assert.equal(await page.locator('.footer-contact').getAttribute('href'), 'https://wa.me/972595845086');
     await page.locator('.footer-contact img').evaluate(image => image.decode());
     assert.deepEqual(errors, []);
@@ -165,13 +165,13 @@ test('language and direction persist while customer input and data keep their me
     await page.getByRole('button', { name: 'Save record' }).click();
     await page.locator('#detailTitle').getByText('0790000002', { exact: true }).waitFor();
     assert.equal(await page.locator('#workspaceTitle').textContent(), 'Customer details');
-    await page.getByRole('heading', { name: 'Shared monthly subscription' }).waitFor();
+    await page.getByRole('heading', { name: 'Shared subscription' }).waitFor();
     await page.reload();
     assert.equal(await page.locator('html').getAttribute('lang'), 'en');
-    await page.getByRole('heading', { name: 'Shared monthly subscription' }).waitFor();
+    await page.getByRole('heading', { name: 'Shared subscription' }).waitFor();
     for (const width of [320, 390, 768, 1024, 1440]) {
       await page.setViewportSize({ width, height: 844 });
-      for (const tab of ['dashboard', 'customers', 'tasks', 'reports', 'cloud', 'new']) {
+      for (const tab of ['dashboard', 'customers', 'inventory', 'tasks', 'reports', 'cloud', 'new']) {
         await page.goto(new URL('#' + tab, base).href);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, tab);
         const title = page.locator('#workspaceTitle');
@@ -230,9 +230,9 @@ test('installed shell, translations, and records work offline', async () => {
     await addTestCustomer(page, '0790000003');
     await page.reload();
     await page.locator('#detailTitle').getByText('0790000003', { exact: true }).waitFor();
-    await page.getByRole('heading', { name: 'Shared monthly subscription' }).waitFor();
+    await page.getByRole('heading', { name: 'Shared subscription' }).waitFor();
     await page.locator('#languagePicker').selectOption('ar');
-    await page.getByRole('heading', { name: 'اشتراك شهري مشترك' }).waitFor();
+    await page.getByRole('heading', { name: 'اشتراك مشترك' }).waitFor();
   } finally {
     await context.close();
   }
@@ -279,9 +279,16 @@ test('concurrent edits to an encrypted record surface a conflict and preserve bo
     }
     await signIn(first);
     await addTestCustomer(first);
+    await first.goto(new URL('#new-stock', base).href);
+    await first.locator('[name=title]').fill('Cloud inventory fixture');
+    await first.locator('[name=password]').fill('cloud-inventory-test-password');
+    await first.locator('#form [type=submit]').click();
+    await first.locator('#inventoryList').getByText('Cloud inventory fixture').waitFor();
     await sync(first, /تمت المزامنة/);
     await signIn(second);
     await sync(second, /تمت المزامنة/);
+    await second.goto(new URL('#inventory', base).href);
+    await second.locator('#inventoryList').getByText('Cloud inventory fixture').waitFor();
     const detail = new URL('#customer/phone-0790000001', base).href;
     for (const [page, notes] of [[first, 'Local edit one'], [second, 'Local edit two']]) {
       await page.reload();
@@ -297,7 +304,9 @@ test('concurrent edits to an encrypted record surface a conflict and preserve bo
     assert.equal(updates, 2);
     assert.equal(JSON.stringify(remote).includes('Local edit'), false);
     const decoded = await second.evaluate(({ payload, phrase }) => decryptBackup(payload, phrase), { payload: remote.payload, phrase: passphrase });
-    assert.equal(decoded.records[0].notes, 'Local edit two');
+    assert.equal(decoded.records.find(record => record.type === 'sale').notes, 'Local edit two');
+    assert.equal(decoded.records.find(record => record.type === 'stock').password, 'cloud-inventory-test-password');
+    assert.equal(JSON.stringify(remote).includes('cloud-inventory-test-password'), false);
     await first.goto(detail);
     await first.getByText('Local edit one', { exact: true }).waitFor();
   } finally {
@@ -464,6 +473,55 @@ test('denied cloud sign-in preserves the signed-out state', async () => {
     assert(await page.locator('#cloudSignIn').isVisible());
     assert.equal(await page.locator('#cloudAccount').isVisible(), false);
     assert.equal(await page.evaluate(() => localStorage.getItem('dafter-cloud-session')), null);
+  } finally {
+    await page.close();
+  }
+});
+
+
+test('multi-unit inventory subscriptions can be saved and reused without credentials or payment data', async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  try {
+    await page.goto(base);
+    await page.locator('#renewalsEmpty').waitFor();
+    await page.locator('nav a[href="#inventory"]').click();
+    await page.locator('#inventory a[href="#new-stock"]').click();
+    await page.locator('[name=title]').fill('Private test inventory');
+    await page.locator('[name=plan]').selectOption('private');
+    await page.locator('[name=date]').fill('2026-01-31');
+    await page.locator('[name=duration]').fill('3');
+    await page.locator('#expiryPreview').getByText(/2026-04-30/).waitFor();
+    await page.locator('[name=supplier]').fill('Test supplier');
+    await page.locator('[name=currency]').fill('USD');
+    await page.locator('[name=wholesale]').fill('25');
+    await page.locator('[name=email]').fill('inventory@example.test');
+    await page.locator('[name=password]').fill('test-only-password');
+    await page.locator('#form button[type=submit]').click();
+    await page.locator('#inventoryList').getByText('Private test inventory').waitFor();
+    await page.locator('#inventory a[href="#new-stock"]').click();
+    await page.locator('[name=title]').fill('Shared test inventory');
+    await page.locator('[name=unit]').selectOption('years');
+    await page.locator('[name=date]').fill('2026-01-31');
+    await page.locator('[name=duration]').fill('2');
+    await page.locator('#expiryPreview').getByText(/2028-01-31/).waitFor();
+    await page.locator('#form button[type=submit]').click();
+    await page.locator('#inventoryList').getByText('Shared test inventory').waitFor();
+    await page.reload();
+    await page.locator('#inventoryList').getByText('Private test inventory').waitFor();
+    await page.locator('#inventoryList').getByText('Shared test inventory').waitFor();
+    await page.locator('#add').click();
+    const reuse = page.locator('#reuseSubscription');
+    const value = await reuse.locator('option').filter({ hasText: 'Private test inventory' }).getAttribute('value');
+    await reuse.selectOption(value);
+    assert.equal(await page.locator('[name=duration]').inputValue(), '3');
+    assert.equal(await page.locator('[name=plan]').inputValue(), 'private');
+    assert.equal(await page.locator('[name=supplier]').inputValue(), 'Test supplier');
+    assert.equal(await page.locator('[name=currency]').inputValue(), 'USD');
+    assert.equal(await page.locator('[name=wholesale]').inputValue(), '25');
+    for (const name of ['whatsapp', 'email', 'password', 'paid']) {
+      assert.equal(await page.locator(`[name=${name}]`).inputValue(), '');
+    }
+    assert.equal(await page.locator('#customersCount').textContent(), '0');
   } finally {
     await page.close();
   }

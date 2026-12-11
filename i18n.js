@@ -1,4 +1,18 @@
 const english = {
+  "المخزون": "Inventory",
+  "＋ إضافة حساب للمخزون": "\uff0b Add inventory account",
+  "إضافة حساب للمخزون": "Add inventory account",
+  "بيانات الحساب المخزّن": "Inventory account details",
+  "ما في حسابات بالمخزون.": "No accounts in inventory.",
+  "استخدم بيانات اشتراك سابق": "Reuse subscription details",
+  "اختر اشتراكاً سابقاً": "Choose a previous subscription",
+  "ينسخ الخدمة والمدة والمورّد والأسعار والعملة. تبقى بيانات الدخول والدفعات مستقلة.": "Copies service, term, supplier, prices, and currency. Sign-in and payment details stay separate.",
+  "اشتراك مشترك": "Shared subscription",
+  "اشتراك خاص": "Private subscription",
+  "عدد الوحدات": "Number of units",
+  "مثلاً 3": "e.g. 3",
+  "راجع نوع الاشتراك ومدّته.": "Check the subscription type and term.",
+
   "دفتر الشغل | موجيتال": "Work Journal | MOJITAL",
   "موجيتال": "MOJITAL",
   "التنقل": "Main navigation",
