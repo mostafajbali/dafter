@@ -11,10 +11,10 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./icon-192.png">
-<link rel="stylesheet" href="./style.css?v=21">
-<script src="./i18n.js?v=22" defer></script>
+<link rel="stylesheet" href="./style.css?v=23">
+<script src="./i18n.js?v=23" defer></script>
 <script src="./backup.js" defer></script>
-<script src="./app.js?v=22" defer></script>
+<script src="./app.js?v=23" defer></script>
 <script src="./cloud-device.js" defer></script>
 <script src="./cloud.js?v=18" defer></script>
 </head>
@@ -31,6 +31,7 @@
 <a href="#customers"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m2-15a3 3 0 0 1 0 6m1 3a4 4 0 0 1 3 4v2"/></svg><span>العملاء</span></a>
 <a href="#tasks"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 3 3 5-6"/></svg><span>المهام</span></a>
 <a href="#reports"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20v-5m7 5V9m7 11V4"/></svg><span>التقارير</span></a>
+<a href="#inventory">المخزون</a>
 </nav>
 <div class="utilities">
 <a class="button secondary cloud-link" href="#cloud"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18H6a4 4 0 0 1-1-8 7 7 0 0 1 13-1 4.5 4.5 0 0 1 0 9h-1m-5 2v-8m-3 3 3-3 3 3"/></svg><span>المزامنة السحابية</span></a>
@@ -109,6 +110,10 @@
 <a class="back-link" href="#customers">العودة للعملاء</a>
 <div id="detailContent"></div>
 </section>
+<section id="inventory" class="screen" aria-labelledby="inventoryTitle" hidden>
+<header class="page-heading"><h1 id="inventoryTitle">المخزون</h1><a class="button primary" href="#new-stock">＋ إضافة حساب للمخزون</a></header>
+<div id="inventoryList" class="panel"></div>
+</section>
 <section id="tasks" class="screen" aria-labelledby="tasksTitle" hidden>
 <header class="page-heading"><h1 id="tasksTitle">المهام</h1><a class="button primary" href="#new-task">＋ إضافة مهمة</a></header>
 <div id="taskList" class="panel"></div>
@@ -172,9 +177,10 @@
 <section class="panel">
 <h2 id="entryHeading">العميل والتفعيل</h2>
 <div class="fields">
+<label id="reuseField" class="wide" hidden><span>استخدم بيانات اشتراك سابق</span><select id="reuseSubscription"></select><small>ينسخ الخدمة والمدة والمورّد والأسعار والعملة. تبقى بيانات الدخول والدفعات مستقلة.</small></label>
 <div id="identityFields" class="fields wide">
-<label>رقم واتساب العميل<input name="whatsapp" type="tel" dir="ltr" inputmode="tel" maxlength="40" placeholder="+962…" autocomplete="off"></label>
-<label>نوع الاشتراك<select name="plan" required><option value="shared">اشتراك شهري مشترك</option><option value="private">اشتراك شهري خاص</option><option value="custom">نوع اشتراك مخصص</option></select></label>
+<label id="customerPhoneField">رقم واتساب العميل<input name="whatsapp" type="tel" dir="ltr" inputmode="tel" maxlength="40" placeholder="+962…" autocomplete="off"></label>
+<label>نوع الاشتراك<select name="plan" required><option value="shared">اشتراك مشترك</option><option value="private">اشتراك خاص</option><option value="custom">نوع اشتراك مخصص</option></select></label>
 <label id="customPlanField" class="wide" hidden>نوع الاشتراك المخصص<input name="customPlan" maxlength="120"></label>
 </div>
 <label id="serviceField" class="wide"><span id="titleLabel">اسم الخدمة (اختياري)</span><input name="title" maxlength="200"></label>
@@ -189,7 +195,7 @@
 <div class="fields">
 <label class="wide">طريقة تحديد المدة<select name="term"><option value="duration">عدد أيام أو شهور أو سنين</option><option value="calendar">تاريخ انتهاء من التقويم</option></select></label>
 <div id="durationFields" class="fields wide">
-<label>المدة<input name="duration" type="number" min="1" max="36500" step="1" value="1" inputmode="numeric"></label>
+<label>عدد الوحدات<input name="duration" type="number" min="1" max="36500" step="1" value="1" inputmode="numeric" placeholder="مثلاً 3"></label>
 <label>الوحدة<select name="unit"><option value="days">يوم</option><option value="months" selected>شهر</option><option value="years">سنة</option></select></label>
 </div>
 <label id="endDateField" class="wide" hidden>تاريخ الانتهاء<input name="endDate" type="date"></label>
@@ -207,14 +213,14 @@
 </div>
 </section>
 <section class="panel">
-<h2>البيع والدفعات</h2>
-<div class="fields sale-date"><label>تاريخ البيع<input name="saleDate" type="date"></label></div>
+<h2 id="pricingTitle">البيع والدفعات</h2>
+<div id="saleDateField" class="fields sale-date"><label>تاريخ البيع<input name="saleDate" type="date"></label></div>
 <div class="fields pricing-fields">
 <label>سعر الشراء من المورّد (جملة)<input id="wholesale" name="wholesale" type="number" min="0" step="any" inputmode="decimal"></label>
 <label>العملة<input id="currency" name="currency" maxlength="20" placeholder="مثلاً USD"></label>
-<label>سعر البيع<input id="salePrice" name="salePrice" type="number" min="0" step="any" inputmode="decimal"></label>
+<label id="salePriceField">سعر البيع<input id="salePrice" name="salePrice" type="number" min="0" step="any" inputmode="decimal"></label>
 </div>
-<div class="fields pricing-summary">
+<div id="paymentFields" class="fields pricing-summary">
 <div class="profit-preview"><span>الربح</span><output id="profitPreview" for="wholesale salePrice currency" aria-live="polite">—</output></div>
 <label>المبلغ الإجمالي<input name="amount" type="number" min="0" step="any" inputmode="decimal"></label>
 <label>المبلغ المقبوض<input name="paid" type="number" min="0" step="any" inputmode="decimal"><small>اكتب ٠ إذا ما دفع. اتركه فارغ إذا الدفعة غير مسجّلة.</small></label>
