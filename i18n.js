@@ -1,4 +1,9 @@
 const english = {
+  "وحدة مخصّصة": "Custom unit",
+  "اسم الوحدة": "Unit name",
+  "عدد الأيام في كل وحدة": "Days per unit",
+  "مثلاً أسبوع": "e.g. week",
+  "مثلاً 7": "e.g. 7",
   "المخزون": "Inventory",
   "＋ إضافة حساب للمخزون": "\uff0b Add inventory account",
   "إضافة حساب للمخزون": "Add inventory account",
