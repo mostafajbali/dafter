@@ -221,6 +221,12 @@ function normalize(value) {
   for (const key of [...keys, 'notes']) {
     record[key] = typeof value[key] === 'string' ? value[key] : '';
   }
+  if (type !== 'task' && record.unit === 'days' && typeof value.unitName === 'string' && value.unitName.trim() &&
+      typeof value.unitDays === 'string' && Number.isInteger(Number(value.unitDays)) &&
+      Number(value.unitDays) > 0 && Number.isInteger(Number(record.duration) / Number(value.unitDays))) {
+    record.unitName = value.unitName.trim().slice(0, 60);
+    record.unitDays = value.unitDays;
+  }
   const secret = value.secret;
   if (type === 'sale' && !record.password && secret && ['salt', 'iv', 'ciphertext'].every(key =>
     typeof secret[key] === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(secret[key]) && secret[key].length <= 4096
@@ -547,6 +553,25 @@ function renderCustomer(key) {
   }
 }
 
+function durationFromForm() {
+  const { duration, unit, unitDays, unitName } = fields;
+  if (unit.value !== 'custom') return { duration: duration.value, unit: unit.value };
+  const days = Number(unitDays.value);
+  const count = Number(duration.value);
+  if (!unitName.value.trim() || !Number.isInteger(days) || days < 1 ||
+      !Number.isInteger(count) || count < 1) return { duration: '', unit: 'days' };
+  return { duration: String(count * days), unit: 'days' };
+}
+
+function restoreCustomUnit(record) {
+  fields.unitName.value = record.unitName || '';
+  fields.unitDays.value = record.unitDays || '';
+  if (record.unitName && record.unitDays) {
+    fields.unit.value = 'custom';
+    fields.duration.value = Number(record.duration) / Number(record.unitDays);
+  }
+}
+
 function updateFields() {
   const sale = fields.type.value === 'sale';
   const calendar = fields.term.value === 'calendar';
@@ -577,6 +602,10 @@ function updateFields() {
   fields.duration.disabled = !subscription || calendar;
   fields.duration.required = subscription && !calendar;
   fields.unit.disabled = !subscription || calendar;
+  const customUnit = subscription && !calendar && fields.unit.value === 'custom';
+  byId('customUnitFields').hidden = !customUnit;
+  fields.unitName.disabled = fields.unitDays.disabled = !customUnit;
+  fields.unitName.required = fields.unitDays.required = customUnit;
   fields.endDate.disabled = !subscription || !calendar;
   fields.endDate.required = subscription && calendar;
   fields.endDate.min = fields.date.value;
@@ -584,7 +613,7 @@ function updateFields() {
   byId('dateLabel').textContent = subscription ? t('تاريخ التفعيل') : t('تاريخ المهمة');
   const end = subscription && endDate({
     date: fields.date.value, endDate: calendar ? fields.endDate.value : '',
-    duration: calendar ? '' : fields.duration.value, unit: fields.unit.value
+    ...durationFromForm()
   });
   byId('expiryPreview').textContent = end && end > fields.date.value ? t('ينتهي في {date}', { date: end }) : '';
   byId('pricingTitle').textContent = stock ? t('تكلفة الشراء') : t('البيع والدفعات');
@@ -611,6 +640,7 @@ function openEditor(record, type, groupKey, renewal) {
     if (record.type !== 'task') {
       fields.saleDate.value = salesDate(record);
       fields.term.value = record.endDate ? 'calendar' : 'duration';
+      restoreCustomUnit(record);
       if (!record.plan) {
         fields.plan.value = 'custom';
         fields.customPlan.value = record.title;
@@ -663,6 +693,7 @@ byId('reuseSubscription').onchange = event => {
   }
   fields.plan.value ||= 'shared';
   fields.unit.value ||= 'months';
+  restoreCustomUnit(source);
   if (fields.type.value === 'sale') fields.salePrice.value = source.salePrice || '';
   fields.term.value = 'duration';
   fields.endDate.value = '';
@@ -745,6 +776,7 @@ form.onsubmit = async event => {
   for (const key of Object.keys(data)) data[key] = data[key].trim();
   if (data.type !== 'task') {
     const sale = data.type === 'sale';
+    if (data.unit === 'custom') Object.assign(data, durationFromForm());
     const end = endDate(data);
     if ((sale && phoneKey(data.whatsapp).length < 7) || !end || end <= data.date ||
         (data.plan === 'custom' && !data.customPlan)) {
