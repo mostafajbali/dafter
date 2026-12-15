@@ -1,6 +1,6 @@
-const cloudPublishableKey = "sb_publishable_WMCu91EYvlk402HpJNVq8A_XpwyXfNu";
-const cloudBase = 'https://czqwrwxegpsdkrrlvwyg.supabase.co';
-const cloudVapidPublic = "BH7l46XT6eZuoxyr5sCz4AffYBp4hgCkS6bJQGoboDj1dA3yrk8olNY_yYoKfJsnNZQEsk4F0tTckyD-EtXk62E";
+const cloudPublishableKey = window.DAFTER_ENV?.publishableKey || "sb_publishable_WMCu91EYvlk402HpJNVq8A_XpwyXfNu";
+const cloudBase = window.DAFTER_ENV?.supabaseUrl || 'https://czqwrwxegpsdkrrlvwyg.supabase.co';
+const cloudVapidPublic = window.DAFTER_ENV?.vapidPublicKey ?? "BH7l46XT6eZuoxyr5sCz4AffYBp4hgCkS6bJQGoboDj1dA3yrk8olNY_yYoKfJsnNZQEsk4F0tTckyD-EtXk62E";
 const cloudSessionKey = 'dafter-cloud-session';
 const cloudTable = '/rest/v1/dafter_cloud_backups';
 const cloudStatus = byId('cloudStatus');
@@ -43,6 +43,17 @@ function setCloudSession(session) {
   } catch { /* The current session can still run in memory. */ }
   byId('cloudSignIn').hidden = Boolean(session);
   byId('cloudAccount').hidden = !session;
+  if (window.DafterSync) {
+    if (session) {
+      Promise.resolve(window.DafterSync.initSupabaseClient(session))
+        .then(() => window.DafterSync.flushOutbox())
+        .then(() => window.DafterSync.deltaPullAll())
+        .catch(() => {});
+    } else {
+      window.DafterSync.disconnectRealtime();
+      window.DafterSync.refreshCountsAndStatus('idle').catch(() => {});
+    }
+  }
 }
 
 function acceptCloudTokens(tokens) {

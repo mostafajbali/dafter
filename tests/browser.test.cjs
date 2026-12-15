@@ -22,7 +22,9 @@ before(async () => {
       const pathname = new URL(request.url, 'http://localhost').pathname;
       const file = pathname === '/' ? 'index.html' : pathname.slice(1);
       const type = mime[path.extname(file)];
-      if (!type || (!/^[\w.-]+$/.test(file) && !['assets/noto-sans-arabic.woff2', 'assets/dashboard-welcome.webp'].includes(file))) {
+      const isAllowedAsset = /^assets\/ibm-plex-sans-arabic-(?:400|500|600|700)-(?:arabic|latin)\.woff2$/.test(file) ||
+        ['assets/noto-sans-arabic.woff2', 'assets/dashboard-welcome.webp', 'vendor/supabase.js'].includes(file);
+      if (!type || (!/^[\w.-]+$/.test(file) && !isAllowedAsset)) {
         response.writeHead(404).end();
         return;
       }
@@ -45,7 +47,10 @@ before(async () => {
 
 after(async () => {
   await browser?.close();
-  if (server) await new Promise(resolve => server.close(resolve));
+  if (server) {
+    server.closeAllConnections?.();
+    await new Promise(resolve => server.close(resolve));
+  }
 });
 
 test('dashboard stays readable across screen sizes', async () => {
@@ -92,7 +97,7 @@ test('dashboard stays readable across screen sizes', async () => {
     const heading = await page.locator('#dashboardTitle').boundingBox();
     assert(brand.y + brand.height <= navigation.y, 'navigation should sit below the brand');
     assert(navigation.y + navigation.height <= heading.y, 'navigation should sit above the dashboard');
-    assert.equal(await page.locator('nav a').count(), 5);
+    assert.equal(await page.locator('nav a').count(), 7);
     assert.equal(await page.locator('.footer-contact').getAttribute('href'), 'https://wa.me/972595845086');
     await page.locator('.footer-contact img').evaluate(image => image.decode());
     assert.deepEqual(errors, []);
@@ -527,6 +532,93 @@ test('multi-unit inventory subscriptions can be saved and reused without credent
       assert.equal(await page.locator(`[name=${name}]`).inputValue(), '');
     }
     assert.equal(await page.locator('#customersCount').textContent(), '0');
+  } finally {
+    await page.close();
+  }
+});
+
+test('demo data, financial charts, partial payments, report breakdowns, and deduplicated expiry alerts work together', async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 844 } });
+  try {
+    const errors = [];
+    page.on('pageerror', err => errors.push(err.message));
+    await page.goto(new URL('#cloud', base).href);
+    await page.locator('#loadDemoDataBtn').waitFor({ state: 'visible' });
+    await page.locator('#loadDemoDataBtn').click();
+    await page.locator('#status').getByText('تم تحميل البيانات التجريبية الاصطناعية بنجاح.').waitFor();
+
+    // Dashboard charts & alerts
+    await page.goto(new URL('#dashboard', base).href);
+    await page.locator('#dashboardChart .chart-bar-row').first().waitFor();
+    assert.equal(await page.locator('#customersCount').textContent(), '3');
+    await page.locator('#alertsList .alert-row.unread').first().waitFor();
+    const initialUnread = Number(await page.locator('#alertsUnreadBadge').textContent());
+    assert.ok(initialUnread >= 1, 'Expected at least 1 unread expiry alert');
+    await page.locator('#markAllAlertsRead').click();
+    assert.equal(await page.locator('#alertsUnreadBadge').textContent(), '');
+    await page.reload();
+    await page.locator('#dashboardChart .chart-bar-row').first().waitFor();
+    assert.equal(await page.locator('#alertsUnreadBadge').textContent(), '', 'Read alert state must persist across reload');
+
+    // Reports breakdowns by service, supplier, and customer
+    await page.goto(new URL('#reports', base).href);
+    await page.locator('#reportByService .financial-row').first().waitFor();
+    await page.locator('#reportBySupplier .financial-row').first().waitFor();
+    await page.locator('#reportByCustomer .financial-row').first().waitFor();
+
+    // Partial payment on customer detail without double-counting
+    await page.goto(new URL('#customers', base).href);
+    await page.locator('#records a').filter({ hasText: 'أحمد العتيبي' }).click();
+    await page.locator('.inline-payment-form input[type=number]').fill('5');
+    await page.locator('.inline-payment-form button[type=submit]').click();
+    await page.locator('#status').getByText('تم تسجيل الدفعة.').waitFor();
+    await page.locator('#detailContent .customer-kpi-strip').getByText(/15\s*USD/).waitFor();
+    await page.locator('#detailContent .detail-card').getByText(/15\s*USD/).waitFor();
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
+test('dark mode toggle, mobile bottom bar, expense editing, and sync diagnostics work cleanly', async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 844 } });
+  try {
+    const errors = [];
+    page.on('pageerror', err => errors.push(err.message));
+    await page.goto(base);
+    await page.locator('#themeToggle').waitFor();
+
+    // Desktop hides mobile bottom bar
+    assert.equal(await page.locator('.mobile-bottom-bar').isVisible(), false);
+
+    // Dark mode toggles and persists across reload
+    await page.locator('#themeToggle').click();
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
+    await page.reload();
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
+
+    // Mobile viewport shows bottom navigation bar without horizontal overflow
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await page.locator('.mobile-bottom-bar').isVisible(), true);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+
+    // Expense create + edit
+    await page.goto(new URL('#expenses', base).href);
+    await page.locator('#expenseTitleInput').fill('إعلان فيسبوك');
+    await page.locator('#expenseAmountInput').fill('12');
+    await page.locator('#expenseCurrencyInput').fill('USD');
+    await page.locator('#expenseForm button[type=submit]').click();
+    await page.locator('#expensesList').getByText('إعلان فيسبوك').waitFor();
+    await page.locator('#expensesList .list-row').first().getByRole('button', { name: 'تعديل' }).click();
+    await page.locator('#expenseTitleInput').fill('إعلان إنستغرام');
+    await page.locator('#expenseAmountInput').fill('18');
+    await page.locator('#expenseForm button[type=submit]').click();
+    await page.locator('#expensesList').getByText('إعلان إنستغرام').waitFor();
+
+    // Sync diagnostics card renders in #cloud
+    await page.goto(new URL('#cloud', base).href);
+    await page.locator('#syncDiagnosticsCard .sync-diag-item').first().waitFor();
+    assert.deepEqual(errors, []);
   } finally {
     await page.close();
   }

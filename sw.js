@@ -1,5 +1,5 @@
-const cacheName = 'dafter-shell-v24';
-const files = ['./', './index.html', './style.css?v=23', './i18n.js?v=24', './backup.js', './app.js?v=24', './cloud-device.js', './cloud.js?v=18', './manifest.webmanifest', './icon-192.png', './icon-512.png', './whatsapp.png', './assets/noto-sans-arabic.woff2', './assets/dashboard-welcome.webp'];
+const cacheName = 'dafter-shell-v29';
+const files = ['./', './index.html', './style.css?v=29', './env-config.js', './vendor/supabase.js', './sync-core.js', './sync-engine.js', './i18n.js?v=28', './backup.js', './app.js?v=28', './cloud-device.js', './cloud.js?v=19', './manifest.webmanifest', './icon-192.png', './icon-512.png', './whatsapp.png', './assets/ibm-plex-sans-arabic-400-arabic.woff2', './assets/ibm-plex-sans-arabic-400-latin.woff2', './assets/ibm-plex-sans-arabic-500-arabic.woff2', './assets/ibm-plex-sans-arabic-500-latin.woff2', './assets/ibm-plex-sans-arabic-600-arabic.woff2', './assets/ibm-plex-sans-arabic-600-latin.woff2', './assets/ibm-plex-sans-arabic-700-arabic.woff2', './assets/ibm-plex-sans-arabic-700-latin.woff2', './assets/noto-sans-arabic.woff2', './assets/dashboard-welcome.webp'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(files.map(file => new Request(file, { cache: 'reload' })))));
 });

@@ -5,6 +5,9 @@ const fields = form.elements;
 const dayMs = 86400000;
 const plans = { shared: 'اشتراك مشترك', private: 'اشتراك خاص' };
 let records = [];
+let suppliersData = [];
+let expensesData = [];
+let paymentsData = [];
 let customerGroups = new Map();
 let editing;
 let renewalSource;
@@ -70,7 +73,8 @@ function customerKey(record) {
 }
 
 function customerLabel(record) {
-  return record.whatsapp || t('اشتراك سابق بدون رقم');
+  if (record.customer && record.whatsapp) return `${record.customer} · ${record.whatsapp}`;
+  return record.customer || record.whatsapp || t('اشتراك سابق بدون رقم');
 }
 
 function planLabel(record) {
@@ -151,45 +155,239 @@ function renderReports(sales) {
     return;
   }
   const selected = sales.filter(record => (!from || salesDate(record) >= from) && (!to || salesDate(record) <= to));
-  const rows = Array.from(financialTotals(selected), ([currency, row]) => summaryCard(currency, [
-    [t('العمليات'), row.count], [t('المبيعات'), row.sales], [t('تكلفة الشراء'), row.cost],
-    [t('الربح'), row.withProfit ? row.profit : null], [t('المقبوض'), row.tracked ? row.paid : null],
-    [t('المتبقي'), row.tracked ? row.due : null]
-  ]));
+  const selectedExpenses = expensesData.filter(item => !item.deleted_at && (!from || item.expense_date >= from) && (!to || item.expense_date <= to));
+  const metrics = window.DafterCore.computeFinancialMetrics({
+    sales: selected,
+    payments: paymentsData,
+    expenses: selectedExpenses,
+    todayIso: to || '9999-12-31'
+  });
+  const totals = metrics.periods.total;
+  const rows = Array.from(totals.keys()).sort().map(currency => {
+    const row = totals.get(currency);
+    return summaryCard(currency, [
+      [t('العمليات'), row.count],
+      [t('المبيعات'), row.sales],
+      [t('تكلفة الشراء'), row.cost],
+      [t('الربح'), row.expectedProfit],
+      [t('الربح المحقق'), row.realizedProfit],
+      [t('المصروفات'), row.expenses],
+      [t('صافي الربح'), row.netProfit],
+      [t('المقبوض'), row.collected],
+      [t('المتبقي'), row.receivables],
+      [t('صافي التدفق النقدي'), row.netCashFlow]
+    ]);
+  });
   renderRows(container, rows, t('ما في عمليات بيع ضمن الفترة.'));
+
+  const breakdowns = window.DafterCore.computeBreakdownReports({ sales: selected, payments: paymentsData });
+  const renderBreakdown = (targetId, items, emptyMsg) => {
+    const target = byId(targetId);
+    if (!target) return;
+    const cards = items.map(item => summaryCard(`${item.label}${item.currency ? ' · ' + item.currency : ''}`, [
+      [t('العمليات'), item.count],
+      [t('المبيعات'), item.sales],
+      [t('تكلفة الشراء'), item.cost],
+      [t('المقبوض'), item.collected],
+      [t('المتبقي'), item.receivables],
+      [t('الربح المتوقع'), item.expectedProfit],
+      [t('الربح المحقق'), item.realizedProfit]
+    ]));
+    renderRows(target, cards, emptyMsg);
+  };
+  renderBreakdown('reportByService', breakdowns.byService, t('ما في بيانات خدمات ضمن الفترة.'));
+  renderBreakdown('reportBySupplier', breakdowns.bySupplier, t('ما في بيانات موردين ضمن الفترة.'));
+  renderBreakdown('reportByCustomer', breakdowns.byCustomer, t('ما في بيانات عملاء ضمن الفترة.'));
 }
 
 function renderProfits(sales) {
   const today = localDateTime().slice(0, 10);
   const month = today.slice(0, 7);
-  const periods = { profitDay: new Map(), profitMonth: new Map(), profitTotal: new Map() };
-  const add = (period, currency, margin) => period.set(currency, (period.get(currency) || 0) + margin);
-
-  for (const record of sales) {
-    const margin = profit(record);
-    const date = salesDate(record);
-    if (date > today || margin === null) continue;
-    const currency = record.currency.trim().toUpperCase();
-    add(periods.profitTotal, currency, margin);
-    if (date.startsWith(month)) add(periods.profitMonth, currency, margin);
-    if (date === today) add(periods.profitDay, currency, margin);
-  }
+  const metrics = window.DafterCore.computeFinancialMetrics({ sales, payments: paymentsData, expenses: expensesData, todayIso: today });
 
   byId('profitDayPeriod').textContent = today;
+  if (byId('profitWeekPeriod')) byId('profitWeekPeriod').textContent = `${metrics.weekStart} — ${today}`;
   byId('profitMonthPeriod').textContent = new Intl.DateTimeFormat(language(), {
     calendar: 'gregory', month: 'long', year: 'numeric', timeZone: 'UTC'
   }).format(new Date(month + '-01T00:00:00Z'));
 
-  for (const [id, totals] of Object.entries(periods)) {
-    const rows = Array.from(totals.keys()).sort().map(currency => {
-      const total = totals.get(currency);
-      const row = element('li', '');
-      const value = element('bdi', format.format(Math.abs(total) < 0.000000005 ? 0 : total));
-      row.append(value, element('bdi', currency || t('بدون عملة'), 'profit-currency'));
-      return row;
-    });
-    renderRows(byId(id), rows, t('ما في أرباح مسجّلة'));
+  const renderBucket = (elementId, bucket, field, emptyText) => {
+    const node = byId(elementId);
+    if (!node) return;
+    const rows = Array.from(bucket.keys()).sort()
+      .filter(cur => {
+        const r = bucket.get(cur);
+        return field === 'netProfit' ? (r.grossProfit !== 0 || r.expenses !== 0) : r.grossProfit !== 0 || r.count > 0;
+      })
+      .map(currency => {
+        const total = bucket.get(currency)[field];
+        const row = element('li', '');
+        const value = element('bdi', format.format(Math.abs(total) < 0.000000005 ? 0 : total));
+        row.append(value, element('bdi', currency || t('بدون عملة'), 'profit-currency'));
+        return row;
+      });
+    renderRows(node, rows, emptyText);
+  };
+
+  renderBucket('profitDay', metrics.periods.day, 'grossProfit', t('ما في أرباح مسجّلة'));
+  renderBucket('profitWeek', metrics.periods.week, 'grossProfit', t('ما في أرباح مسجّلة'));
+  renderBucket('profitMonth', metrics.periods.month, 'grossProfit', t('ما في أرباح مسجّلة'));
+  renderBucket('profitTotal', metrics.periods.total, 'grossProfit', t('ما في أرباح مسجّلة'));
+  renderBucket('netProfitMonth', metrics.periods.month, 'netProfit', t('ما في أرباح مسجّلة'));
+  renderDashboardChart(metrics.periods.total, sales);
+}
+
+function svgEl(tag, attrs = {}) {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+  return node;
+}
+
+function renderDashboardChart(totalBucket, sales = []) {
+  const chartNode = byId('dashboardChart');
+  const rateNode = byId('heroCollectionRate');
+  let totalBooked = 0;
+  let totalCollected = 0;
+  for (const row of totalBucket.values()) {
+    totalBooked += row.sales || 0;
+    totalCollected += row.collected || 0;
   }
+  if (rateNode) {
+    rateNode.textContent = totalBooked > 0 ? `${Math.min(100, Math.round((totalCollected / totalBooked) * 100))}%` : '—';
+  }
+  if (!chartNode) return;
+
+  // Build SVG Donut chart for Subscription Health (Active / Expiring Soon / Expired)
+  const renewed = new Set(sales.map(r => r.renewedFrom).filter(Boolean));
+  let healthyCount = 0;
+  let soonCount = 0;
+  let expiredCount = 0;
+  for (const r of sales) {
+    if (renewed.has(r.id)) continue;
+    const tm = timeline(r);
+    if (!tm) continue;
+    if (tm.ended) expiredCount++;
+    else if (tm.started && tm.remaining <= 3) soonCount++;
+    else if (tm.started) healthyCount++;
+  }
+  const donutTotal = healthyCount + soonCount + expiredCount;
+  const bentoWrap = element('div', '', 'bento-charts-grid');
+
+  if (donutTotal > 0) {
+    const donutCard = element('div', '', 'bento-chart-card donut-card');
+    donutCard.append(element('div', t('صحة الاشتراكات'), 'chart-group-title'));
+    const donutLayout = element('div', '', 'donut-layout');
+    const svg = svgEl('svg', { viewBox: '0 0 120 120', class: 'svg-donut', role: 'img', 'aria-label': t('توزيع حالات الاشتراكات') });
+    const radius = 44;
+    const circumference = 2 * Math.PI * radius;
+    svg.append(svgEl('circle', { cx: 60, cy: 60, r: radius, fill: 'none', stroke: 'var(--line)', 'stroke-width': 14 }));
+    const segments = [
+      { count: healthyCount, color: '#16a34a', label: t('نشطة سليمة') },
+      { count: soonCount, color: '#f59e0b', label: t('تنتهي خلال ٣ أيام') },
+      { count: expiredCount, color: '#dc2626', label: t('منتهية') }
+    ];
+    let offset = 0;
+    for (const seg of segments) {
+      if (!seg.count) continue;
+      const len = (seg.count / donutTotal) * circumference;
+      svg.append(svgEl('circle', {
+        cx: 60, cy: 60, r: radius, fill: 'none',
+        stroke: seg.color, 'stroke-width': 14,
+        'stroke-dasharray': `${len} ${circumference - len}`,
+        'stroke-dashoffset': -offset,
+        transform: 'rotate(-90 60 60)'
+      }));
+      offset += len;
+    }
+    const centerNum = svgEl('text', { x: 60, y: 58, 'text-anchor': 'middle', class: 'donut-center-num' });
+    centerNum.textContent = format.format(donutTotal);
+    const centerLbl = svgEl('text', { x: 60, y: 74, 'text-anchor': 'middle', class: 'donut-center-lbl' });
+    centerLbl.textContent = t('اشتراك');
+    svg.append(centerNum, centerLbl);
+
+    const legend = element('ul', '', 'donut-legend');
+    for (const seg of segments) {
+      const li = element('li', '');
+      const dot = element('span', '', 'legend-dot');
+      dot.style.background = seg.color;
+      li.append(dot, element('span', seg.label), element('strong', format.format(seg.count)));
+      legend.append(li);
+    }
+    donutLayout.append(svg, legend);
+    donutCard.append(donutLayout);
+    bentoWrap.append(donutCard);
+  }
+
+  const groups = [];
+  for (const currency of Array.from(totalBucket.keys()).sort()) {
+    const row = totalBucket.get(currency);
+    if (!row || (row.sales === 0 && row.cost === 0 && row.expenses === 0)) continue;
+    const maxVal = Math.max(1, row.sales, row.cost, row.collected, row.receivables, Math.abs(row.expectedProfit), Math.abs(row.realizedProfit), Math.abs(row.netProfit));
+    const group = element('div', '', 'bento-chart-card chart-group');
+    group.append(element('div', `${t('الأداء المالي')} · ${currency || t('بدون عملة')}`, 'chart-group-title'));
+
+    // Professional SVG Vertical Column Chart
+    const colItems = [
+      { label: t('المبيعات'), val: row.sales, color: '#163e31' },
+      { label: t('المقبوض'), val: row.collected, color: '#16a34a' },
+      { label: t('التكلفة'), val: row.cost, color: '#b45309' },
+      { label: t('المتبقي'), val: row.receivables, color: '#f59e0b' },
+      { label: t('ربح متوقع'), val: Math.max(0, row.expectedProfit), color: '#0f766e' },
+      { label: t('ربح محقق'), val: Math.max(0, row.realizedProfit), color: '#22c55e' }
+    ];
+    const colSvg = svgEl('svg', { viewBox: '0 0 360 150', class: 'svg-columns', role: 'img', 'aria-label': currency || 'Financial chart' });
+    for (let g = 0; g <= 3; g++) {
+      const y = 18 + g * 32;
+      colSvg.append(svgEl('line', { x1: 8, x2: 352, y1: y, y2: y, stroke: 'var(--line)', 'stroke-dasharray': '3 3', 'stroke-width': 1 }));
+    }
+    const barW = 34;
+    const step = 56;
+    colItems.forEach((item, idx) => {
+      const x = 18 + idx * step;
+      const h = item.val === 0 ? 3 : Math.max(6, Math.round((item.val / maxVal) * 96));
+      const y = 114 - h;
+      const rect = svgEl('rect', { x, y, width: barW, height: h, rx: 7, fill: item.color });
+      const titleNode = svgEl('title');
+      titleNode.textContent = `${item.label}: ${format.format(item.val)} ${currency}`;
+      rect.append(titleNode);
+      colSvg.append(rect);
+      const valTxt = svgEl('text', { x: x + barW / 2, y: y - 5, 'text-anchor': 'middle', class: 'svg-col-val' });
+      valTxt.textContent = format.format(Math.round(item.val * 10) / 10);
+      const lblTxt = svgEl('text', { x: x + barW / 2, y: 136, 'text-anchor': 'middle', class: 'svg-col-lbl' });
+      lblTxt.textContent = item.label;
+      colSvg.append(valTxt, lblTxt);
+    });
+    group.append(colSvg);
+
+    const bars = element('div', '', 'chart-bars');
+    const items = [
+      [t('المبيعات'), row.sales, ''],
+      [t('المقبوض'), row.collected, 'collected'],
+      [t('تكلفة الشراء'), row.cost, 'cost'],
+      [t('المتبقي'), row.receivables, 'receivables'],
+      [t('الربح المتوقع'), row.expectedProfit, row.expectedProfit < 0 ? 'negative' : 'profit'],
+      [t('الربح المحقق'), row.realizedProfit, row.realizedProfit < 0 ? 'negative' : 'profit'],
+      [t('صافي الربح'), row.netProfit, row.netProfit < 0 ? 'negative' : 'profit']
+    ];
+    for (const [label, val, cls] of items) {
+      const barRow = element('div', '', 'chart-bar-row');
+      const track = element('div', '', 'chart-bar-track');
+      const fill = element('div', '', 'chart-bar-fill' + (cls ? ' ' + cls : ''));
+      const pct = Math.min(100, Math.round((Math.abs(val) / maxVal) * 100));
+      fill.style.width = (val === 0 ? 0 : Math.max(4, pct)) + '%';
+      track.append(fill);
+      barRow.append(element('span', label), track, element('strong', format.format(Math.abs(val) < 0.000000005 ? 0 : val)));
+      bars.append(barRow);
+    }
+    group.append(bars);
+    groups.push(group);
+  }
+  if (!groups.length && !donutTotal) {
+    renderRows(chartNode, [], t('أضف مبيعات لعرض الرسم البياني المالي.'));
+    return;
+  }
+  for (const g of groups) bentoWrap.append(g);
+  chartNode.replaceChildren(bentoWrap);
 }
 
 function supplierLink(value) {
@@ -237,17 +435,20 @@ function normalize(value) {
 }
 
 function openDatabase() {
+  if (window.DafterSync?.openV2Database) return window.DafterSync.openV2Database();
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open('dafter', 1);
+    const request = indexedDB.open('dafter', 2);
     request.onupgradeneeded = () => {
-      const store = request.result.createObjectStore('records', { keyPath: 'id' });
-      try {
-        const legacy = JSON.parse(localStorage.getItem(storageKey) || '[]');
-        for (const value of legacy) {
-          try { store.put(normalize(value)); } catch { /* Skip malformed legacy records. */ }
+      if (!request.result.objectStoreNames.contains('records')) {
+        const store = request.result.createObjectStore('records', { keyPath: 'id' });
+        try {
+          const legacy = JSON.parse(localStorage.getItem(storageKey) || '[]');
+          for (const value of legacy) {
+            try { store.put(normalize(value)); } catch { /* Skip malformed legacy records. */ }
+          }
+        } catch {
+          byId('status').textContent = t('تعذّرت قراءة السجلات السابقة.');
         }
-      } catch {
-        byId('status').textContent = t('تعذّرت قراءة السجلات السابقة.');
       }
     };
     request.onsuccess = () => resolve(request.result);
@@ -269,8 +470,57 @@ function recordTransaction(mode, update) {
   });
 }
 
-async function save(update, newCustomerId) {
+async function mirrorRecordsToSyncEngine(changedRecord, deletedId) {
+  if (!window.DafterSync || !window.DafterCore) return;
+  try {
+    if (deletedId) {
+      const existingSub = await window.DafterSync.idbGet('subscriptions', deletedId);
+      if (existingSub) await window.DafterSync.saveEntity('subscriptions', existingSub, { action: 'delete', baseSnapshot: existingSub });
+      const existingTask = await window.DafterSync.idbGet('tasks', deletedId);
+      if (existingTask) await window.DafterSync.saveEntity('tasks', existingTask, { action: 'delete', baseSnapshot: existingTask });
+      return;
+    }
+    if (!changedRecord) return;
+    const phrase = typeof syncPhrase === 'string' ? syncPhrase : '';
+    const migrated = await window.DafterCore.migrateLegacyRecords([changedRecord], { passphrase: phrase });
+    for (const c of migrated.customers) {
+      const prev = await window.DafterSync.idbGet('customers', c.id);
+      const next = prev ? { ...c, version: prev.version } : c;
+      await window.DafterSync.saveEntity('customers', next, { baseSnapshot: prev });
+    }
+    for (const s of migrated.suppliers) {
+      const prev = await window.DafterSync.idbGet('suppliers', s.id);
+      const next = prev ? { ...s, version: prev.version } : s;
+      await window.DafterSync.saveEntity('suppliers', next, { baseSnapshot: prev });
+    }
+    for (const sub of migrated.subscriptions) {
+      const prev = await window.DafterSync.idbGet('subscriptions', sub.id);
+      const next = prev
+        ? {
+            ...sub,
+            version: prev.version,
+            credentials_encrypted: sub.credentials_encrypted ?? (!phrase ? prev.credentials_encrypted : null)
+          }
+        : sub;
+      await window.DafterSync.saveEntity('subscriptions', next, { baseSnapshot: prev });
+    }
+    for (const p of migrated.payments) {
+      const prev = await window.DafterSync.idbGet('payments', p.id);
+      if (!prev) await window.DafterSync.saveEntity('payments', p);
+    }
+    for (const tsk of migrated.tasks) {
+      const prev = await window.DafterSync.idbGet('tasks', tsk.id);
+      const next = prev ? { ...tsk, version: prev.version } : tsk;
+      await window.DafterSync.saveEntity('tasks', next, { baseSnapshot: prev });
+    }
+  } catch { /* Keep local save resilient even if relational mirror skips */ }
+}
+
+async function save(update, newCustomerId, syncHint) {
   records = await recordTransaction('readwrite', update);
+  if (syncHint?.record || syncHint?.deletedId) {
+    await mirrorRecordsToSyncEngine(syncHint.record, syncHint.deletedId);
+  }
   render();
   window.dispatchEvent(new CustomEvent('dafter-records-saved', { detail: { newCustomerId } }));
 }
@@ -429,6 +679,9 @@ function render() {
   customerGroups = groups;
   renderCustomerSearch();
   renderReuseOptions();
+  renderSuppliers(sales);
+  renderExpenses();
+  renderAlertsCenter(sales);
   renderRows(byId('inventoryList'), records.filter(record => record.type === 'stock').map(record => {
     const row = element('article', '', 'list-row');
     const info = element('span', '');
@@ -446,17 +699,36 @@ function render() {
   }), t('ما في مهام مسجلة.'));
 }
 
+const ARCHIVED_CUSTOMERS_KEY = 'dafter-archived-customers-v1';
+let activeCustomerFilter = 'all';
+
+function getArchivedCustomersSet() {
+  try { return new Set(JSON.parse(localStorage.getItem(ARCHIVED_CUSTOMERS_KEY) || '[]')); }
+  catch { return new Set(); }
+}
+function saveArchivedCustomersSet(set) {
+  try { localStorage.setItem(ARCHIVED_CUSTOMERS_KEY, JSON.stringify(Array.from(set))); } catch { /* Ignore */ }
+}
+
 function renderCustomerSearch() {
   const search = byId('search').value.trim().toLowerCase();
   const phone = phoneKey(search);
+  const archivedSet = getArchivedCustomersSet();
   const rows = [];
-  for (const group of customerGroups.values()) {
-    if (!group.some(record => [record.whatsapp, record.title, planLabel(record), plans[record.plan] || '', record.supplier]
-      .some(value => value.toLowerCase().includes(search)) || (phone && phoneKey(record.whatsapp).includes(phone)))) continue;
+  for (const [key, group] of customerGroups.entries()) {
+    const isArchived = archivedSet.has(key);
+    if (activeCustomerFilter === 'archived' && !isArchived) continue;
+    if (activeCustomerFilter !== 'archived' && isArchived) continue;
+    if (activeCustomerFilter === 'active' && !group.some(r => { const tm = timeline(r); return tm?.started && !tm.ended; })) continue;
+    if (activeCustomerFilter === 'soon' && !group.some(r => { const tm = timeline(r); return tm?.started && !tm.ended && tm.remaining <= 3; })) continue;
+    if (activeCustomerFilter === 'expired' && !group.some(r => timeline(r)?.ended)) continue;
+    if (activeCustomerFilter === 'unpaid' && !group.some(r => payment(r)?.due > 0)) continue;
+    if (!group.some(record => [record.customer, record.whatsapp, record.title, planLabel(record), plans[record.plan] || '', record.supplier]
+      .some(value => (value || '').toLowerCase().includes(search)) || (phone && phoneKey(record.whatsapp).includes(phone)))) continue;
     const subtitle = group.length === 1 ? planLabel(group[0]) : t('{count} اشتراكات', { count: format.format(group.length) });
     rows.push(subscriptionRow(group[0], subtitle));
   }
-  renderRows(byId('records'), rows, search ? t('ما في عملاء مطابقين للبحث.') : t('ما في عملاء مسجلين.'));
+  renderRows(byId('records'), rows, search || activeCustomerFilter !== 'all' ? t('ما في عملاء مطابقين للبحث.') : t('ما في عملاء مسجلين.'));
 }
 
 function recordActions(record) {
@@ -465,7 +737,7 @@ function recordActions(record) {
   remove.onclick = async () => {
     if (!confirm(t('حذف هذا السجل؟'))) return;
     try {
-      await save(store => store.delete(record.id));
+      await save(store => store.delete(record.id), undefined, { deletedId: record.id });
       if (record.type === 'sale') {
         if (records.some(item => item.type === 'sale' && customerKey(item) === customerKey(record))) showRoute();
         else location.hash = '#customers';
@@ -497,7 +769,40 @@ function renderCustomer(key) {
   header.append(heading);
   detail.replaceChildren(header);
   if (group[0]?.whatsapp) {
-    header.append(link(t('＋ إضافة اشتراك'), '#new/' + encodeURIComponent(key), 'button primary'));
+    const headerActions = element('div', '', 'actions');
+    headerActions.append(link(t('＋ إضافة اشتراك'), '#new/' + encodeURIComponent(key), 'button primary'));
+    const archivedSet = getArchivedCustomersSet();
+    const isArchived = archivedSet.has(key);
+    const archiveBtn = element('button', isArchived ? t('إلغاء الأرشفة') : t('أرشفة العميل'), 'secondary');
+    archiveBtn.onclick = () => {
+      const next = getArchivedCustomersSet();
+      if (next.has(key)) next.delete(key); else next.add(key);
+      saveArchivedCustomersSet(next);
+      render();
+      showRoute();
+      byId('status').textContent = next.has(key) ? t('تمت أرشفة العميل.') : t('تمت استعادة العميل من الأرشيف.');
+    };
+    headerActions.append(archiveBtn);
+    header.append(headerActions);
+  }
+  if (group.length) {
+    const byCur = financialTotals(group);
+    const kpiStrip = element('section', '', 'customer-kpi-strip');
+    const makeKpi = (label, val) => {
+      const box = element('div', '', 'customer-kpi-card');
+      box.append(element('small', label), element('strong', val));
+      return box;
+    };
+    kpiStrip.append(makeKpi(t('الاشتراكات'), format.format(group.length)));
+    const salesStr = Array.from(byCur, ([c, r]) => money(r.sales, c)).filter(Boolean).join(' · ') || '—';
+    const paidStr = Array.from(byCur, ([c, r]) => r.tracked ? money(r.paid, c) : '').filter(Boolean).join(' · ') || '—';
+    const dueStr = Array.from(byCur, ([c, r]) => r.tracked ? money(r.due, c) : '').filter(Boolean).join(' · ') || '—';
+    kpiStrip.append(
+      makeKpi(t('إجمالي المشتريات'), salesStr),
+      makeKpi(t('المقبوض'), paidStr),
+      makeKpi(t('المتبقي'), dueStr)
+    );
+    detail.append(kpiStrip);
   }
   for (const record of group) {
     const card = element('article', '', 'panel detail-card');
@@ -546,6 +851,77 @@ function renderCustomer(key) {
     if (paymentFacts.childElementCount) {
       const paymentPanel = element('section', '', 'detail-payments');
       paymentPanel.append(element('h3', t('الدفعات')), paymentFacts);
+      const subPayments = paymentsData.filter(p => !p.deleted_at && p.subscription_id === record.id);
+      if (subPayments.length) {
+        const ledgerList = element('div', '', 'payment-ledger-list');
+        for (const p of subPayments) {
+          const item = element('div', '', 'payment-ledger-item');
+          item.append(
+            element('strong', money(Number(p.amount), p.currency || record.currency)),
+            element('small', [p.paid_at, p.method, p.notes].filter(Boolean).join(' · '))
+          );
+          ledgerList.append(item);
+        }
+        paymentPanel.append(ledgerList);
+      }
+      const balance = payment(record);
+      if (balance && balance.due > 0) {
+        const payForm = document.createElement('form');
+        payForm.className = 'inline-payment-form';
+        const amtLabel = element('label', t('مبلغ الدفعة الجديدة'));
+        const amtInput = document.createElement('input');
+        amtInput.type = 'number';
+        amtInput.min = '0.01';
+        amtInput.max = String(balance.due);
+        amtInput.step = 'any';
+        amtInput.required = true;
+        amtInput.placeholder = String(balance.due);
+        amtLabel.append(amtInput);
+
+        const methodLabel = element('label', t('طريقة الدفع'));
+        const methodSelect = document.createElement('select');
+        for (const [val, lbl] of [['cash', t('نقداً')], ['transfer', t('تحويل بنكي')], ['cliq', 'CliQ'], ['card', t('بطاقة')]]) {
+          const opt = document.createElement('option');
+          opt.value = val;
+          opt.textContent = lbl;
+          methodSelect.append(opt);
+        }
+        methodLabel.append(methodSelect);
+
+        const payBtn = element('button', t('إضافة دفعة'), 'primary');
+        payBtn.type = 'submit';
+        payForm.append(amtLabel, methodLabel, payBtn);
+        payForm.onsubmit = async ev => {
+          ev.preventDefault();
+          const addAmt = priceField(amtInput.value);
+          if (!addAmt || addAmt <= 0) return;
+          const newPaid = Math.min(balance.total, balance.paid + addAmt);
+          const payDate = localDateTime().slice(0, 10);
+          if (window.DafterSync) {
+            await window.DafterSync.saveEntity('payments', {
+              subscription_id: record.id,
+              amount: addAmt,
+              currency: (record.currency || '').trim().toUpperCase(),
+              paid_at: payDate,
+              method: methodSelect.value,
+              notes: '',
+              idempotency_key: `pay-${record.id}-${Date.now()}`
+            });
+          }
+          await save(store => {
+            const req = store.get(record.id);
+            req.onsuccess = () => {
+              if (req.result) store.put({ ...req.result, paid: String(newPaid) });
+            };
+            return req;
+          }, undefined, { record: { ...record, paid: String(newPaid) } });
+          await loadRelationalCaches();
+          render();
+          showRoute();
+          byId('status').textContent = t('تم تسجيل الدفعة.');
+        };
+        paymentPanel.append(payForm);
+      }
       card.append(paymentPanel);
     }
     card.append(facts);
@@ -717,7 +1093,7 @@ function showRoute({ initializeEditor = false, focus = false } = {}) {
   try { id = decodeURIComponent(encoded || ''); } catch { id = ''; }
   const record = (route === 'edit' || route === 'renew') && records.find(item => item.id === id);
   let screen = 'dashboard';
-  if (route === 'customers' || route === 'tasks' || route === 'reports' || route === 'cloud' || route === 'inventory') screen = route;
+  if (route === 'customers' || route === 'tasks' || route === 'reports' || route === 'cloud' || route === 'inventory' || route === 'suppliers' || route === 'expenses') screen = route;
   if (route === 'customer') screen = 'detail';
   if (route === 'new' || route === 'new-task' || route === 'new-stock' || record) {
     screen = 'editor';
@@ -802,10 +1178,10 @@ form.onsubmit = async event => {
   }
   submit.disabled = true;
   try {
-    const record = normalize({ ...data, password, renewedFrom: previous?.id || current?.renewedFrom, secret: (current || previous)?.secret, customer: (current || previous)?.customer, reference: (current || previous)?.reference, id: current?.id ?? crypto.randomUUID() });
+    const record = normalize({ ...data, password, renewedFrom: previous?.id || current?.renewedFrom, secret: (current || previous)?.secret, customer: data.customer ?? (current || previous)?.customer ?? '', reference: (current || previous)?.reference, id: current?.id ?? crypto.randomUUID() });
     const newCustomer = record.type === 'sale' && !current && !previous &&
       !records.some(item => item.type === 'sale' && customerKey(item) === customerKey(record));
-    await save(store => store.put(record), newCustomer ? record.id : undefined);
+    await save(store => store.put(record), newCustomer ? record.id : undefined, { record });
     if (location.hash === route) {
       byId('status').textContent = t('تم حفظ السجل.');
       location.hash = record.type === 'task' ? '#tasks' : record.type === 'stock' ? '#inventory' : '#customer/' + encodeURIComponent(customerKey(record));
@@ -918,9 +1294,11 @@ showRoute({ initializeEditor: true });
 openDatabase().then(async connection => {
   database = connection;
   records = await recordTransaction('readonly');
+  await loadRelationalCaches();
   render();
   showRoute({ initializeEditor: /^#(?:edit|new|renew)\//.test(location.hash) });
   window.dispatchEvent(new Event('dafter-records-ready'));
+  if (window.DafterSync) window.DafterSync.refreshCountsAndStatus().catch(() => {});
 }).catch(() => {
   byId('status').textContent = t('تعذّر فتح قاعدة البيانات المحلية. تأكد من سماح المتصفح بالتخزين.');
 });
@@ -932,3 +1310,630 @@ function refreshCounts() {
   if (location.hash.startsWith('#customer/')) showRoute();
 }
 setInterval(refreshCounts, 60000);
+
+
+// === MOJITAL Phase 2: Suppliers, Expenses, Sync Status Badge & Conflict UI ===
+async function loadRelationalCaches() {
+  if (!window.DafterSync) return;
+  try {
+    const [sups, exps, pays] = await Promise.all([
+      window.DafterSync.idbAll('suppliers'),
+      window.DafterSync.idbAll('expenses'),
+      window.DafterSync.idbAll('payments')
+    ]);
+    suppliersData = sups.filter(item => !item.deleted_at);
+    expensesData = exps.filter(item => !item.deleted_at);
+    paymentsData = pays.filter(item => !item.deleted_at);
+  } catch { /* Keep empty caches if stores not yet populated */ }
+}
+
+function renderSuppliers(sales = []) {
+  const container = byId('suppliersList');
+  if (!container) return;
+  const merged = new Map();
+  for (const sup of suppliersData) {
+    merged.set(sup.name.trim().toLowerCase(), {
+      id: sup.id, raw: sup, name: sup.name, contact: sup.contact || '', notes: sup.notes || '', count: 0, spend: new Map(), products: new Set()
+    });
+  }
+  for (const rec of sales) {
+    const name = (rec.supplier || '').trim();
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (!merged.has(key)) {
+      merged.set(key, { id: null, raw: null, name, contact: rec.supplierUrl || '', notes: '', count: 0, spend: new Map(), products: new Set() });
+    }
+    const entry = merged.get(key);
+    entry.count++;
+    if (rec.title) entry.products.add(rec.title);
+    const cost = priceField(rec.wholesale);
+    if (cost !== null) {
+      const cur = (rec.currency || '').trim().toUpperCase();
+      entry.spend.set(cur, (entry.spend.get(cur) || 0) + cost);
+    }
+  }
+  const rows = Array.from(merged.values()).sort((a, b) => a.name.localeCompare(b.name)).map(entry => {
+    const row = element('article', '', 'list-row');
+    const info = element('span', '');
+    const spendSummary = Array.from(entry.spend, ([c, v]) => money(v, c)).join(' · ');
+    const subParts = [entry.contact, entry.count ? `${format.format(entry.count)} اشتراك` : '', spendSummary, entry.notes].filter(Boolean);
+    info.append(element('strong', entry.name), element('small', subParts.join(' · ')));
+    if (entry.products.size) {
+      const tags = element('div', '', 'supplier-products');
+      for (const prod of Array.from(entry.products).slice(0, 6)) {
+        tags.append(element('span', prod, 'supplier-tag'));
+      }
+      info.append(tags);
+    }
+    row.append(info);
+    const actions = element('div', '', 'actions');
+    const url = supplierLink(entry.contact);
+    if (url) {
+      const anchor = link(url.startsWith('tel:') ? entry.contact : t('فتح رابط المورّد'), url, 'button secondary');
+      if (!url.startsWith('tel:')) { anchor.target = '_blank'; anchor.rel = 'noopener noreferrer'; }
+      actions.append(anchor);
+    }
+    const editBtn = element('button', t('تعديل'), 'secondary');
+    editBtn.onclick = () => {
+      if (byId('supplierNameInput')) byId('supplierNameInput').value = entry.name;
+      if (byId('supplierContactInput')) byId('supplierContactInput').value = entry.contact || '';
+      if (byId('supplierNotesInput')) byId('supplierNotesInput').value = entry.notes || '';
+      byId('supplierNameInput')?.focus();
+    };
+    actions.append(editBtn);
+    if (entry.raw && window.DafterSync) {
+      const delBtn = element('button', t('حذف'), 'secondary');
+      delBtn.onclick = async () => {
+        if (!confirm(t('حذف هذا السجل؟'))) return;
+        await window.DafterSync.saveEntity('suppliers', entry.raw, { action: 'delete', baseSnapshot: entry.raw });
+        await loadRelationalCaches();
+        render();
+        byId('status').textContent = t('تم حذف المورّد.');
+      };
+      actions.append(delBtn);
+    }
+    row.append(actions);
+    return row;
+  });
+  renderRows(container, rows, t('ما في موردين مسجلين.'));
+}
+
+let editingExpense = null;
+
+function renderExpenses() {
+  const listNode = byId('expensesList');
+  const summaryNode = byId('expensesSummary');
+  if (!listNode || !summaryNode) return;
+  const active = [...expensesData].filter(e => !e.deleted_at)
+    .sort((a, b) => String(b.expense_date || '').localeCompare(String(a.expense_date || '')));
+  const totals = new Map();
+  for (const item of active) {
+    const cur = (item.currency || '').trim().toUpperCase();
+    totals.set(cur, (totals.get(cur) || 0) + (priceField(item.amount) ?? 0));
+  }
+  const summaryRows = Array.from(totals, ([cur, val]) => summaryCard(cur, [[t('إجمالي المصروفات'), val]]));
+  renderRows(summaryNode, summaryRows, t('ما في مصروفات مسجلة.'));
+
+  const categoryLabels = {
+    ads: t('إعلانات وتسويق'),
+    tools: t('أدوات واستضافة'),
+    refund: t('استرجاعات'),
+    general: t('مصروف عام')
+  };
+  const rows = active.map(item => {
+    const row = element('article', '', 'list-row');
+    const info = element('span', '');
+    info.append(
+      element('strong', `${item.title} — ${money(Number(item.amount), item.currency)}`),
+      element('small', [item.expense_date, categoryLabels[item.category] || item.category, item.notes].filter(Boolean).join(' · '))
+    );
+    const actions = element('div', '', 'actions');
+    const editBtn = element('button', t('تعديل'), 'secondary');
+    editBtn.onclick = () => {
+      editingExpense = item;
+      byId('expenseTitleInput').value = item.title || '';
+      byId('expenseCategoryInput').value = item.category || 'general';
+      byId('expenseAmountInput').value = item.amount ?? '';
+      byId('expenseCurrencyInput').value = item.currency || '';
+      byId('expenseDateInput').value = item.expense_date || localDateTime().slice(0, 10);
+      byId('expenseNotesInput').value = item.notes || '';
+      byId('expenseTitleInput').focus();
+    };
+    const remove = element('button', t('حذف'), 'secondary');
+    remove.onclick = async () => {
+      if (!confirm(t('حذف هذا السجل؟'))) return;
+      if (editingExpense?.id === item.id) editingExpense = null;
+      await window.DafterSync.saveEntity('expenses', item, { action: 'delete', baseSnapshot: item });
+      await loadRelationalCaches();
+      render();
+      byId('status').textContent = t('تم حذف المصروف.');
+    };
+    actions.append(editBtn, remove);
+    row.append(info, actions);
+    return row;
+  });
+  renderRows(listNode, rows, t('ما في مصروفات مسجلة.'));
+}
+
+if (byId('supplierForm')) {
+  byId('supplierForm').onsubmit = async event => {
+    event.preventDefault();
+    const name = byId('supplierNameInput').value.trim();
+    const contact = byId('supplierContactInput').value.trim();
+    const notes = byId('supplierNotesInput').value.trim();
+    if (!name) return;
+    const existing = suppliersData.find(s => s.name.trim().toLowerCase() === name.toLowerCase());
+    await window.DafterSync.saveEntity('suppliers', {
+      ...(existing || {}),
+      name,
+      contact,
+      notes,
+      is_active: true
+    }, { baseSnapshot: existing || null });
+    byId('supplierForm').reset();
+    await loadRelationalCaches();
+    render();
+    byId('status').textContent = t('تم حفظ المورّد.');
+  };
+}
+
+if (byId('expenseForm')) {
+  byId('expenseDateInput').value = localDateTime().slice(0, 10);
+  byId('expenseForm').onsubmit = async event => {
+    event.preventDefault();
+    const title = byId('expenseTitleInput').value.trim();
+    const category = byId('expenseCategoryInput').value;
+    const amount = priceField(byId('expenseAmountInput').value);
+    const currency = byId('expenseCurrencyInput').value.trim().toUpperCase();
+    const expense_date = byId('expenseDateInput').value;
+    const notes = byId('expenseNotesInput').value.trim();
+    if (!title || amount === null || !currency || !expense_date) return;
+    const base = editingExpense;
+    await window.DafterSync.saveEntity('expenses', {
+      ...(base || {}),
+      title, category, amount, currency, expense_date, notes
+    }, { baseSnapshot: base || null });
+    editingExpense = null;
+    byId('expenseForm').reset();
+    byId('expenseDateInput').value = localDateTime().slice(0, 10);
+    await loadRelationalCaches();
+    render();
+    byId('status').textContent = base ? t('تم تحديث المصروف.') : t('تم حفظ المصروف.');
+  };
+}
+
+function updateSyncBadge(detail) {
+  const pill = byId('syncStatusBadge');
+  if (!pill) return;
+  const state = detail?.state || 'idle';
+  pill.className = 'sync-pill ' + state;
+  const pending = detail?.pending || 0;
+  const conflicts = detail?.conflicts || 0;
+  if (state === 'conflict' || conflicts > 0) {
+    pill.textContent = `${t('تعارض مزامنة')} (${format.format(conflicts)})`;
+  } else if (state === 'offline') {
+    pill.textContent = pending > 0 ? `${t('أوفلاين')} (${format.format(pending)})` : t('أوفلاين');
+  } else if (state === 'syncing') {
+    pill.textContent = t('جارٍ المزامنة…');
+  } else if (state === 'pending' && pending > 0) {
+    pill.textContent = `${t('بانتظار المزامنة')} (${format.format(pending)})`;
+  } else if (state === 'synced') {
+    pill.textContent = t('متزامن');
+  } else {
+    pill.textContent = t('محلي');
+  }
+  const banner = byId('cloudConflictsNotice');
+  if (banner) {
+    banner.hidden = conflicts === 0;
+    if (conflicts > 0) byId('cloudConflictsText').textContent = `${t('تعارض مزامنة')}: ${format.format(conflicts)}`;
+  }
+}
+
+async function openConflictDialog() {
+  const dialog = byId('conflictDialog');
+  const list = byId('conflictList');
+  if (!dialog || !list || !window.DafterSync) return;
+  const conflicts = await window.DafterSync.idbAll('sync_conflicts');
+  list.replaceChildren(...conflicts.map(c => {
+    const card = element('article', '', 'conflict-card');
+    card.append(element('strong', `${c.entity} · ${c.recordId.slice(0, 8)}`));
+    const fieldsSummary = (c.collidingFields || []).map(f => `${f.field}: ${JSON.stringify(f.localValue)} ↔ ${JSON.stringify(f.remoteValue)}`).join(' | ');
+    card.append(element('p', fieldsSummary));
+    const actions = element('div', '', 'actions');
+    const keepLocal = element('button', t('إبقاء نسخة هذا الجهاز'), 'primary');
+    keepLocal.onclick = async () => {
+      await window.DafterSync.resolveConflict(c.conflictId, 'local');
+      await openConflictDialog();
+    };
+    const useRemote = element('button', t('اعتماد النسخة السحابية'), 'secondary');
+    useRemote.onclick = async () => {
+      await window.DafterSync.resolveConflict(c.conflictId, 'remote');
+      await openConflictDialog();
+    };
+    actions.append(keepLocal, useRemote);
+    card.append(actions);
+    return card;
+  }));
+  if (!conflicts.length) dialog.close();
+  else if (!dialog.open) dialog.showModal();
+}
+
+if (byId('openConflictsBtn')) byId('openConflictsBtn').onclick = openConflictDialog;
+if (byId('conflictClose')) byId('conflictClose').onclick = () => byId('conflictDialog').close();
+
+// === In-App Deduplicated Expiry Alerts (3-day & Due-Today) with Mark-as-Read ===
+const READ_ALERTS_KEY = 'dafter-read-alerts-v1';
+function getReadAlertsSet() {
+  try { return new Set(JSON.parse(localStorage.getItem(READ_ALERTS_KEY) || '[]')); }
+  catch { return new Set(); }
+}
+function saveReadAlertsSet(set) {
+  try { localStorage.setItem(READ_ALERTS_KEY, JSON.stringify(Array.from(set).slice(-500))); } catch { /* Ignore */ }
+}
+
+function renderAlertsCenter(sales = []) {
+  const listNode = byId('alertsList');
+  const badgeNode = byId('alertsUnreadBadge');
+  const markAllBtn = byId('markAllAlertsRead');
+  if (!listNode) return;
+  const readSet = getReadAlertsSet();
+  const today = localDateTime().slice(0, 10);
+  const renewed = new Set(sales.map(r => r.renewedFrom).filter(Boolean));
+  const alerts = [];
+  const seenKeys = new Set();
+
+  for (const record of sales) {
+    if (renewed.has(record.id)) continue;
+    const time = timeline(record);
+    const finish = endDate(record);
+    if (!time || !finish) continue;
+    let alertType = null;
+    if (finish === today) alertType = 'due-today';
+    else if (time.started && !time.ended && time.remaining <= 3) alertType = 'due-soon';
+    if (!alertType) continue;
+    const dedupKey = `${record.id}:${finish}:${alertType}`;
+    if (seenKeys.has(dedupKey)) continue;
+    seenKeys.add(dedupKey);
+    alerts.push({ key: dedupKey, record, finish, alertType, read: readSet.has(dedupKey) });
+  }
+
+  const unreadCount = alerts.filter(a => !a.read).length;
+  if (badgeNode) badgeNode.textContent = unreadCount ? format.format(unreadCount) : '';
+  if (markAllBtn) {
+    markAllBtn.hidden = unreadCount === 0;
+    markAllBtn.onclick = () => {
+      const next = getReadAlertsSet();
+      for (const a of alerts) next.add(a.key);
+      saveReadAlertsSet(next);
+      renderAlertsCenter(sales);
+    };
+  }
+
+  const rows = alerts.map(a => {
+    const row = element('article', '', `alert-row ${a.alertType}${a.read ? '' : ' unread'}`);
+    const copy = element('span', '');
+    const title = a.alertType === 'due-today'
+      ? `${customerLabel(a.record)} — ${planLabel(a.record)} (${t('ينتهي اليوم')})`
+      : `${customerLabel(a.record)} — ${planLabel(a.record)} (${t('ينتهي خلال ٣ أيام')}: ${a.finish})`;
+    copy.append(element('strong', title));
+    const actions = element('div', '', 'actions');
+    actions.append(link(t('عرض'), '#customer/' + encodeURIComponent(customerKey(a.record)), 'button secondary'));
+    if (!a.read) {
+      const readBtn = element('button', t('تمييز كمقروء'), 'secondary');
+      readBtn.onclick = () => {
+        const next = getReadAlertsSet();
+        next.add(a.key);
+        saveReadAlertsSet(next);
+        renderAlertsCenter(sales);
+      };
+      actions.append(readBtn);
+    }
+    row.append(copy, actions);
+    return row;
+  });
+  renderRows(listNode, rows, t('لا توجد تنبيهات اشتراكات حالياً.'));
+}
+
+// === Safe Synthetic Demo Data Loader (Localhost / LAN / Staging ONLY — never shown in Production) ===
+const hName = location.hostname;
+const canShowDemoLoader = ['localhost', '127.0.0.1', '::1', ''].includes(hName) ||
+  /^192\.168\.\d{1,3}\.\d{1,3}$/.test(hName) ||
+  /^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hName) ||
+  /^172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}$/.test(hName) ||
+  Boolean(window.DAFTER_ENV?.isStaging);
+if (byId('stagingDemoPanel') && canShowDemoLoader) {
+  byId('stagingDemoPanel').hidden = false;
+  byId('loadDemoDataBtn').onclick = async () => {
+    const today = localDateTime().slice(0, 10);
+    const shift = days => {
+      const d = new Date(today + 'T00:00:00Z');
+      d.setUTCDate(d.getUTCDate() + days);
+      return d.toISOString().slice(0, 10);
+    };
+    const demoRecords = [
+      normalize({
+        id: 'demo-sub-1', type: 'sale', customer: 'أحمد العتيبي (تجريبي)', whatsapp: '+962790001001',
+        title: 'ChatGPT Plus', plan: 'shared', date: shift(-28), time: '10:00', duration: '30', unit: 'days',
+        saleDate: shift(-2), supplier: 'مورد السحابة الرقمية', supplierUrl: 'https://example.com/supplier-a',
+        wholesale: '8', salePrice: '20', amount: '20', paid: '10', currency: 'USD', notes: 'دفعة أولى جزئية'
+      }),
+      normalize({
+        id: 'demo-sub-2', type: 'sale', customer: 'سارة منصور (تجريبي)', whatsapp: '+962790001002',
+        title: 'Canva Pro', plan: 'private', date: shift(-30), time: '12:00', duration: '30', unit: 'days',
+        saleDate: today, supplier: 'مورد السحابة الرقمية', supplierUrl: 'https://example.com/supplier-a',
+        wholesale: '5', salePrice: '15', amount: '15', paid: '15', currency: 'USD', notes: 'مدفوع بالكامل - ينتهي اليوم'
+      }),
+      normalize({
+        id: 'demo-sub-3', type: 'sale', customer: 'خالد الحسن (تجريبي)', whatsapp: '+962790001003',
+        title: 'Netflix 4K', plan: 'shared', date: shift(-5), time: '14:00', duration: '30', unit: 'days',
+        saleDate: shift(-5), supplier: 'منصة الترفيه', supplierUrl: 'https://example.com/supplier-b',
+        wholesale: '4', salePrice: '12', amount: '12', paid: '0', currency: 'USD', notes: 'ذمة مستحقة لم تُحصّل بعد'
+      })
+    ];
+    await save(store => {
+      for (const r of demoRecords) store.put(r);
+      return store.getAll();
+    });
+    for (const r of demoRecords) await mirrorRecordsToSyncEngine(r);
+    if (window.DafterSync && window.DafterCore) {
+      const demoExpId = await window.DafterCore.deterministicUuid('demo-exp-1');
+      await window.DafterSync.saveEntity('expenses', {
+        id: demoExpId, title: 'إعلان تجريبي', category: 'ads', amount: 4, currency: 'USD', expense_date: today, notes: 'بيانات تجريبية'
+      });
+    }
+    await loadRelationalCaches();
+    render();
+    byId('status').textContent = t('تم تحميل البيانات التجريبية الاصطناعية بنجاح.');
+  };
+}
+
+// === Customer Filter Pills ===
+if (byId('customerFilters')) {
+  byId('customerFilters').onclick = event => {
+    const btn = event.target.closest('button[data-filter]');
+    if (!btn) return;
+    activeCustomerFilter = btn.dataset.filter;
+    for (const pill of byId('customerFilters').querySelectorAll('button[data-filter]')) {
+      pill.classList.toggle('active', pill === btn);
+    }
+    renderCustomerSearch();
+  };
+}
+
+// === Report Quick Date Presets & CSV Export ===
+if (byId('reportPresets')) {
+  byId('reportPresets').onclick = event => {
+    const btn = event.target.closest('button[data-preset]');
+    if (!btn) return;
+    const today = localDateTime().slice(0, 10);
+    const preset = btn.dataset.preset;
+    const d = new Date(today + 'T00:00:00Z');
+    if (preset === 'today') {
+      byId('reportFrom').value = today;
+      byId('reportTo').value = today;
+    } else if (preset === 'week') {
+      d.setUTCDate(d.getUTCDate() - 6);
+      byId('reportFrom').value = d.toISOString().slice(0, 10);
+      byId('reportTo').value = today;
+    } else if (preset === 'month') {
+      byId('reportFrom').value = today.slice(0, 7) + '-01';
+      byId('reportTo').value = today;
+    } else {
+      byId('reportFrom').value = '';
+      byId('reportTo').value = '';
+    }
+    for (const pill of byId('reportPresets').querySelectorAll('button[data-preset]')) {
+      pill.classList.toggle('active', pill === btn);
+    }
+    renderReports(records.filter(r => r.type === 'sale'));
+  };
+}
+
+if (byId('exportReportCsv')) {
+  byId('exportReportCsv').onclick = () => {
+    const from = byId('reportFrom').value;
+    const to = byId('reportTo').value;
+    const sales = records.filter(r => r.type === 'sale' && (!from || salesDate(r) >= from) && (!to || salesDate(r) <= to));
+    const esc = val => `"${String(val ?? '').replace(/"/g, '""')}"`;
+    const header = ['التاريخ', 'العميل', 'واتساب', 'الخدمة', 'المورد', 'العملة', 'التكلفة', 'سعر البيع', 'المقبوض', 'المتبقي', 'الربح المتوقع', 'الربح المحقق'];
+    const lines = [header.map(esc).join(',')];
+    for (const r of sales) {
+      const bal = window.DafterCore.computeSubscriptionBalance(r, paymentsData);
+      const sp = priceField(r.salePrice) ?? 0;
+      const wc = priceField(r.wholesale) ?? 0;
+      const paidVal = bal ? bal.paid : 0;
+      const dueVal = bal ? bal.due : sp;
+      const expProfit = (priceField(r.salePrice) !== null && priceField(r.wholesale) !== null) ? sp - wc : '';
+      const realProfit = expProfit !== '' ? Math.max(0, Math.min(paidVal, sp) - wc) : '';
+      lines.push([salesDate(r), r.customer || '', r.whatsapp || '', r.title || planLabel(r), r.supplier || '', r.currency || '', wc, sp, paidVal, dueVal, expProfit, realProfit].map(esc).join(','));
+    }
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = link('', url);
+    a.download = `mojital-dafter-report-${localDateTime().slice(0, 10)}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    byId('status').textContent = t('تم تصدير التقرير بصيغة CSV.');
+  };
+}
+
+// === Live Bidirectional Projection: Relational Sync Stores -> UI Records ===
+async function projectRelationalToRecords() {
+  if (!window.DafterSync || !database) return;
+  try {
+    const [custs, sups, subs, pays, tsks] = await Promise.all([
+      window.DafterSync.idbAll('customers'),
+      window.DafterSync.idbAll('suppliers'),
+      window.DafterSync.idbAll('subscriptions'),
+      window.DafterSync.idbAll('payments'),
+      window.DafterSync.idbAll('tasks')
+    ]);
+    const custMap = new Map(custs.map(c => [c.id, c]));
+    const supMap = new Map(sups.map(s => [s.id, s]));
+    const paySumMap = new Map();
+    for (const p of pays) {
+      if (p.deleted_at || !p.subscription_id) continue;
+      paySumMap.set(p.subscription_id, (paySumMap.get(p.subscription_id) || 0) + (Number(p.amount) || 0));
+    }
+    const phrase = typeof syncPhrase === 'string' ? syncPhrase : '';
+    const projected = [];
+    const deletedIds = new Set();
+
+    for (const sub of subs) {
+      if (sub.deleted_at) { deletedIds.add(sub.id); continue; }
+      const cust = custMap.get(sub.customer_id);
+      const sup = supMap.get(sub.supplier_id);
+      let creds = { email: '', password: '', extra: '', reference: '' };
+      if (sub.credentials_encrypted && phrase && window.DafterCore?.decryptCredentials) {
+        try { creds = await window.DafterCore.decryptCredentials(sub.credentials_encrypted, phrase); } catch { /* Locked */ }
+      }
+      const paidVal = paySumMap.has(sub.id) ? String(paySumMap.get(sub.id)) : '';
+      try {
+        projected.push(normalize({
+          id: sub.id,
+          type: sub.record_kind === 'stock' ? 'stock' : 'sale',
+          customer: cust?.name || '',
+          whatsapp: cust?.whatsapp || '',
+          title: sub.title || 'اشتراك',
+          plan: sub.plan_type || '',
+          customPlan: sub.custom_plan || '',
+          date: sub.activation_date,
+          time: sub.activation_time || '',
+          duration: sub.duration_value ? String(sub.duration_value) : '',
+          unit: sub.duration_unit || '',
+          unitName: sub.custom_unit_name || '',
+          unitDays: sub.custom_unit_days ? String(sub.custom_unit_days) : '',
+          endDate: sub.end_date || '',
+          saleDate: sub.sale_date || sub.activation_date,
+          supplier: sup?.name || '',
+          supplierUrl: sup?.contact || '',
+          currency: sub.currency || '',
+          wholesale: sub.wholesale_cost !== null && sub.wholesale_cost !== undefined ? String(sub.wholesale_cost) : '',
+          salePrice: sub.sale_price !== null && sub.sale_price !== undefined ? String(sub.sale_price) : '',
+          amount: sub.total_amount !== null && sub.total_amount !== undefined ? String(sub.total_amount) : '',
+          paid: paidVal,
+          renewedFrom: sub.renewed_from_id || '',
+          email: creds.email,
+          password: creds.password,
+          extra: creds.extra,
+          reference: creds.reference,
+          notes: sub.notes || ''
+        }));
+      } catch { /* Skip malformed remote row */ }
+    }
+    for (const tsk of tsks) {
+      if (tsk.deleted_at) { deletedIds.add(tsk.id); continue; }
+      try {
+        projected.push(normalize({
+          id: tsk.id,
+          type: 'task',
+          title: tsk.title || 'مهمة',
+          date: tsk.due_date,
+          state: tsk.state === 'done' ? 'done' : 'open',
+          notes: tsk.notes || ''
+        }));
+      } catch { /* Skip malformed remote task */ }
+    }
+    if (projected.length === 0 && deletedIds.size === 0) return;
+
+    records = await recordTransaction('readwrite', store => {
+      for (const delId of deletedIds) store.delete(delId);
+      for (const rec of projected) store.put(rec);
+      return store.getAll();
+    });
+  } catch { /* Keep existing local records intact */ }
+}
+
+window.addEventListener('dafter-sync-status', event => updateSyncBadge(event.detail));
+window.addEventListener('dafter-relational-updated', async () => {
+  await projectRelationalToRecords();
+  await loadRelationalCaches();
+  render();
+  if (location.hash.startsWith('#customer/')) showRoute();
+});
+window.addEventListener('dafter-entity-changed', async event => {
+  if (!event.detail?.remote) return;
+  await projectRelationalToRecords();
+  await loadRelationalCaches();
+  render();
+  if (location.hash.startsWith('#customer/')) showRoute();
+});
+
+if (window.DAFTER_ENV) {
+  const banner = byId('stagingBanner');
+  if (banner) banner.hidden = !window.DAFTER_ENV.isStaging;
+  const envBadge = byId('cloudEnvLabel');
+  if (envBadge) envBadge.textContent = language() === 'en' ? window.DAFTER_ENV.labelEn : window.DAFTER_ENV.labelAr;
+}
+
+// === Light / Executive Dark Mode Toggle ===
+const THEME_KEY = 'dafter-theme';
+function applyTheme(mode) {
+  const isDark = mode === 'dark';
+  document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+  const btn = byId('themeToggle');
+  if (btn) {
+    btn.textContent = isDark ? '☀️' : '🌙';
+    btn.setAttribute('aria-pressed', String(isDark));
+  }
+}
+try {
+  applyTheme(localStorage.getItem(THEME_KEY) || 'light');
+} catch {
+  applyTheme('light');
+}
+if (byId('themeToggle')) {
+  byId('themeToggle').onclick = () => {
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    applyTheme(next);
+    try { localStorage.setItem(THEME_KEY, next); } catch { /* Ignore */ }
+  };
+}
+
+// === Live Sync Diagnostics Card & Mobile Bottom Bar Active State ===
+async function renderSyncDiagnostics(statusDetail) {
+  const host = byId('syncDiagnosticsCard');
+  if (!host || !window.DafterSync) return;
+  try {
+    const [custs, sups, subs, pays, exps, tsks, outbox, conflicts] = await Promise.all([
+      window.DafterSync.idbAll('customers'),
+      window.DafterSync.idbAll('suppliers'),
+      window.DafterSync.idbAll('subscriptions'),
+      window.DafterSync.idbAll('payments'),
+      window.DafterSync.idbAll('expenses'),
+      window.DafterSync.idbAll('tasks'),
+      window.DafterSync.idbAll('sync_outbox'),
+      window.DafterSync.idbAll('sync_conflicts')
+    ]);
+    const st = statusDetail || window.DafterSync.getStatus();
+    const envName = window.DAFTER_ENV?.isStaging ? 'Staging (دافتر سترنق)' : 'Production';
+    const items = [
+      [t('البيئة'), envName],
+      [t('الاتصال'), navigator.onLine ? t('متصل') : t('أوفلاين')],
+      [t('بانتظار الرفع'), format.format(outbox.length)],
+      [t('التعارضات'), format.format(conflicts.length)],
+      [t('السجلات المحلية'), format.format(subs.filter(x => !x.deleted_at).length + exps.filter(x => !x.deleted_at).length + tsks.filter(x => !x.deleted_at).length)],
+      [t('العملاء / الموردون'), `${format.format(custs.filter(x => !x.deleted_at).length)} / ${format.format(sups.filter(x => !x.deleted_at).length)}`],
+      [t('الدفعات'), format.format(pays.filter(x => !x.deleted_at).length)],
+      [t('آخر مزامنة'), st.lastSyncedAt ? st.lastSyncedAt.slice(11, 19) : '—']
+    ];
+    host.replaceChildren(...items.map(([lbl, val]) => {
+      const box = element('div', '', 'sync-diag-item');
+      box.append(element('small', lbl), element('strong', val));
+      return box;
+    }));
+  } catch { /* Ignore if DB not yet open */ }
+}
+
+function syncMobileBottomBar() {
+  const hash = (location.hash || '#dashboard').replace(/^#/, '').split('/')[0] || 'dashboard';
+  for (const a of document.querySelectorAll('.mobile-bottom-bar a[data-mobile-route]')) {
+    const route = a.dataset.mobileRoute;
+    const isMatch = route === hash || (route === 'customers' && hash === 'customer');
+    a.classList.toggle('active', isMatch);
+  }
+}
+window.addEventListener('hashchange', syncMobileBottomBar);
+window.addEventListener('dafter-sync-status', e => renderSyncDiagnostics(e.detail));
+window.addEventListener('dafter-records-ready', () => { syncMobileBottomBar(); renderSyncDiagnostics(); });
+syncMobileBottomBar();

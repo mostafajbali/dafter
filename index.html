@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://czqwrwxegpsdkrrlvwyg.supabase.co; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://czqwrwxegpsdkrrlvwyg.supabase.co wss://czqwrwxegpsdkrrlvwyg.supabase.co https://*.supabase.co wss://*.supabase.co; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#163e31">
@@ -11,12 +11,16 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./icon-192.png">
-<link rel="stylesheet" href="./style.css?v=23">
-<script src="./i18n.js?v=24" defer></script>
+<link rel="stylesheet" href="./style.css?v=29">
+<script src="./env-config.js" defer></script>
+<script src="./vendor/supabase.js" defer></script>
+<script src="./sync-core.js" defer></script>
+<script src="./sync-engine.js" defer></script>
+<script src="./i18n.js?v=28" defer></script>
 <script src="./backup.js" defer></script>
-<script src="./app.js?v=24" defer></script>
+<script src="./app.js?v=28" defer></script>
 <script src="./cloud-device.js" defer></script>
-<script src="./cloud.js?v=18" defer></script>
+<script src="./cloud.js?v=19" defer></script>
 </head>
 <body>
 <a class="skip-link" href="#main-content">انتقل إلى المحتوى</a>
@@ -31,6 +35,8 @@
 <a href="#customers"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m2-15a3 3 0 0 1 0 6m1 3a4 4 0 0 1 3 4v2"/></svg><span>العملاء</span></a>
 <a href="#tasks"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 3 3 5-6"/></svg><span>المهام</span></a>
 <a href="#reports"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20v-5m7 5V9m7 11V4"/></svg><span>التقارير</span></a>
+<a href="#suppliers"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h18M5 7v11a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7M9 7V5a3 3 0 0 1 6 0v2"/></svg><span>الموردون</span></a>
+<a href="#expenses"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8m-3-3h6"/></svg><span>المصروفات</span></a>
 <a href="#inventory">المخزون</a>
 </nav>
 <div class="utilities">
@@ -47,10 +53,13 @@
 </div>
 </aside>
 <main id="main-content" tabindex="-1">
+<div id="stagingBanner" class="staging-banner" role="alert" hidden>بيئة اختبار معزولة (دافتر سترنق) — لا تؤثر على بيانات الإنتاج</div>
 <header class="workspace-bar">
 <div class="workspace-bar-inner">
 <p class="workspace-title" id="workspaceTitle"></p>
 <div class="workspace-controls">
+<a id="syncStatusBadge" class="sync-pill idle" href="#cloud" aria-live="polite">محلي</a>
+<button type="button" id="themeToggle" class="theme-toggle" aria-label="تبديل المظهر الفاتح والداكن" title="تبديل المظهر">🌙</button>
 <label class="language-picker"><span>اللغة</span>
 <select id="languagePicker"><option value="ar" lang="ar">العربية</option><option value="en" lang="en">English</option></select>
 </label>
@@ -64,6 +73,15 @@
 <div class="welcome-copy">
 <h1 id="dashboardTitle">لوحة التحكم</h1>
 <p>مرحباً بعودتك</p>
+<div class="hero-quick-actions">
+<a class="hero-chip primary-chip" href="#new">＋ اشتراك جديد</a>
+<a class="hero-chip" href="#expenses">＋ تسجيل مصروف</a>
+<a class="hero-chip" href="#reports">التقارير المالية</a>
+</div>
+</div>
+<div class="hero-health-pill" id="heroHealthPill" aria-live="polite">
+<small>نسبة التحصيل</small>
+<strong id="heroCollectionRate">—</strong>
 </div>
 </header>
 <div class="stats">
@@ -91,8 +109,18 @@
 <div class="profit-heading"><h2 id="profitTitle">ملخّص الأرباح</h2><p>بحسب تاريخ البيع</p></div>
 <div class="profit-grid">
 <article class="profit-card"><h3>الربح اليومي</h3><p id="profitDayPeriod" class="profit-period"></p><ul id="profitDay" class="profit-values"></ul></article>
+<article class="profit-card"><h3>الربح الأسبوعي</h3><p id="profitWeekPeriod" class="profit-period">آخر ٧ أيام</p><ul id="profitWeek" class="profit-values"></ul></article>
 <article class="profit-card cumulative"><h3>الربح التراكمي</h3><p class="profit-period">حتى اليوم</p><ul id="profitTotal" class="profit-values"></ul></article>
+<article class="profit-card net-profit"><h3>صافي الربح الشهري</h3><p class="profit-period">بعد خصم المصروفات</p><ul id="netProfitMonth" class="profit-values"></ul></article>
 </div>
+</section>
+<section class="panel" id="dashboardChartPanel" aria-labelledby="dashboardChartTitle">
+<header class="panel-heading"><h2 id="dashboardChartTitle">التدفق المالي والربح المحقق</h2><a class="text-link" href="#reports">التقارير التفصيلية <span class="direction-arrow" aria-hidden="true">←</span></a></header>
+<div id="dashboardChart"></div>
+</section>
+<section class="panel" id="alertsCenter" aria-labelledby="alertsCenterTitle">
+<header class="panel-heading"><h2 id="alertsCenterTitle">مركز التنبيهات <span id="alertsUnreadBadge" class="count-pill"></span></h2><button type="button" id="markAllAlertsRead" class="secondary" hidden>تمييز الكل كمقروء</button></header>
+<div id="alertsList"></div>
 </section>
 <section class="panel recent-panel">
 <header class="panel-heading"><h2>أحدث الاشتراكات</h2><a class="text-link" href="#customers">كل العملاء <span class="direction-arrow" aria-hidden="true">←</span></a></header>
@@ -102,7 +130,15 @@
 <section id="customers" class="screen" aria-labelledby="customersTitle" hidden>
 <header class="page-heading"><h1 id="customersTitle">العملاء</h1><a class="button primary" href="#new">＋ إضافة عميل</a></header>
 <section class="panel customer-list">
-<label>بحث<input id="search" type="search" placeholder="رقم الواتساب أو نوع الاشتراك"></label>
+<label>بحث<input id="search" type="search" placeholder="الاسم أو رقم الواتساب أو الخدمة أو المورّد"></label>
+<div id="customerFilters" class="filter-pills" role="group" aria-label="تصفية العملاء">
+<button type="button" class="filter-pill active" data-filter="all">الكل</button>
+<button type="button" class="filter-pill" data-filter="active">نشط</button>
+<button type="button" class="filter-pill" data-filter="soon">ينتهي قريباً</button>
+<button type="button" class="filter-pill" data-filter="expired">منتهي</button>
+<button type="button" class="filter-pill" data-filter="unpaid">عليه متبقي</button>
+<button type="button" class="filter-pill" data-filter="archived">مؤرشف</button>
+</div>
 <div id="records"></div>
 </section>
 </section>
@@ -114,25 +150,71 @@
 <header class="page-heading"><h1 id="inventoryTitle">المخزون</h1><a class="button primary" href="#new-stock">＋ إضافة حساب للمخزون</a></header>
 <div id="inventoryList" class="panel"></div>
 </section>
+<section id="suppliers" class="screen" aria-labelledby="suppliersTitle" hidden>
+<header class="page-heading"><h1 id="suppliersTitle">الموردون</h1></header>
+<form id="supplierForm" class="panel inline-form">
+<h2>إضافة أو تحديث مورد</h2>
+<div class="fields">
+<label>اسم المورّد<input id="supplierNameInput" name="supplier_name" maxlength="200" required></label>
+<label>رابط أو رقم جوال المورّد<input id="supplierContactInput" name="supplier_contact" type="text" dir="ltr" maxlength="1000" placeholder="https://… أو 0791234567"></label>
+<label class="wide">ملاحظات<input id="supplierNotesInput" name="supplier_notes" maxlength="1000"></label>
+</div>
+<div class="actions"><button class="primary" type="submit">حفظ المورّد</button></div>
+</form>
+<div id="suppliersList" class="panel"></div>
+</section>
+<section id="expenses" class="screen" aria-labelledby="expensesTitle" hidden>
+<header class="page-heading"><h1 id="expensesTitle">المصروفات</h1></header>
+<form id="expenseForm" class="panel inline-form">
+<h2>تسجيل مصروف جديد</h2>
+<div class="fields">
+<label>وصف المصروف<input id="expenseTitleInput" name="expense_title" maxlength="200" required placeholder="مثلاً إعلانات ممولة"></label>
+<label>التصنيف<select id="expenseCategoryInput" name="expense_category"><option value="ads">إعلانات وتسويق</option><option value="tools">أدوات واستضافة</option><option value="refund">استرجاعات</option><option value="general">مصروف عام</option></select></label>
+<label>المبلغ<input id="expenseAmountInput" name="expense_amount" type="number" min="0" step="any" inputmode="decimal" required></label>
+<label>العملة<input id="expenseCurrencyInput" name="expense_currency" maxlength="20" placeholder="USD" required></label>
+<label>تاريخ المصروف<input id="expenseDateInput" name="expense_date" type="date" required></label>
+<label>ملاحظات<input id="expenseNotesInput" name="expense_notes" maxlength="1000"></label>
+</div>
+<div class="actions"><button class="primary" type="submit">حفظ المصروف</button></div>
+</form>
+<div id="expensesSummary" class="panel"></div>
+<div id="expensesList" class="panel"></div>
+</section>
 <section id="tasks" class="screen" aria-labelledby="tasksTitle" hidden>
 <header class="page-heading"><h1 id="tasksTitle">المهام</h1><a class="button primary" href="#new-task">＋ إضافة مهمة</a></header>
 <div id="taskList" class="panel"></div>
 </section>
 <section id="reports" class="screen" aria-labelledby="reportsTitle" hidden>
-<header class="page-heading"><h1 id="reportsTitle">التقارير المالية</h1></header>
+<header class="page-heading"><h1 id="reportsTitle">التقارير المالية</h1><button type="button" id="exportReportCsv" class="secondary">تصدير CSV</button></header>
 <div class="panel">
+<div id="reportPresets" class="filter-pills" role="group" aria-label="فترات سريعة">
+<button type="button" class="filter-pill" data-preset="today">اليوم</button>
+<button type="button" class="filter-pill" data-preset="week">آخر ٧ أيام</button>
+<button type="button" class="filter-pill" data-preset="month">هذا الشهر</button>
+<button type="button" class="filter-pill active" data-preset="all">الكل</button>
+</div>
 <div class="fields">
 <label>من تاريخ البيع<input id="reportFrom" type="date"></label>
 <label>إلى تاريخ البيع<input id="reportTo" type="date"></label>
 </div>
-<p class="report-note">الأرباح محسوبة للعمليات اللي فيها سعر شراء وسعر بيع. كل عملة إلها مجموع مستقل.</p>
+<p class="report-note">الأرباح محسوبة للعمليات اللي فيها سعر شراء وسعر بيع. كل عملة إلها مجموع مستقل. المبالغ غير المحصّلة لا تُحسب كربح محقق ولا كنقد متاح.</p>
 <div id="reportResults" aria-live="polite"></div>
+</div>
+<div class="report-breakdowns">
+<section class="panel" aria-labelledby="reportByServiceTitle"><h2 id="reportByServiceTitle">التقرير حسب الخدمة</h2><div id="reportByService"></div></section>
+<section class="panel" aria-labelledby="reportBySupplierTitle"><h2 id="reportBySupplierTitle">التقرير حسب المورّد</h2><div id="reportBySupplier"></div></section>
+<section class="panel" aria-labelledby="reportByCustomerTitle"><h2 id="reportByCustomerTitle">التقرير حسب العميل</h2><div id="reportByCustomer"></div></section>
 </div>
 </section>
 <section id="cloud" class="screen" hidden aria-labelledby="cloudTitle">
-<header class="page-heading"><h1 id="cloudTitle">المزامنة السحابية</h1></header>
+<header class="page-heading"><h1 id="cloudTitle">المزامنة السحابية</h1><span id="cloudEnvLabel" class="badge"></span></header>
 <div class="panel">
 <p id="cloudStatus" role="status"></p>
+<div id="cloudConflictsNotice" class="conflict-banner" hidden>
+<span id="cloudConflictsText"></span>
+<button type="button" id="openConflictsBtn" class="secondary">مراجعة التعارضات</button>
+</div>
+<div id="syncDiagnosticsCard" class="sync-diagnostics-card" aria-live="polite"></div>
 <form id="cloudSignIn">
 <h2>دخول حساب موجيتال</h2>
 <div class="fields">
@@ -167,6 +249,11 @@
 </form>
 </details>
 </div>
+<section class="cloud-settings" id="stagingDemoPanel" hidden aria-labelledby="demoDataTitle">
+<h2 id="demoDataTitle">بيانات تجريبية اصطناعية (للاختبار فقط)</h2>
+<p>يُضيف عملاء وموردين واشتراكات ودفعات جزئية ومصروفات وهمية لتجربة النظام محلياً أو في بيئة الاختبار دون لمس الإنتاج.</p>
+<div class="actions"><button type="button" id="loadDemoDataBtn" class="secondary">تحميل بيانات تجريبية</button></div>
+</section>
 </div>
 </section>
 <section id="editor" class="screen" aria-labelledby="formTitle" hidden>
@@ -179,6 +266,7 @@
 <div class="fields">
 <label id="reuseField" class="wide" hidden><span>استخدم بيانات اشتراك سابق</span><select id="reuseSubscription"></select><small>ينسخ الخدمة والمدة والمورّد والأسعار والعملة. تبقى بيانات الدخول والدفعات مستقلة.</small></label>
 <div id="identityFields" class="fields wide">
+<label id="customerNameField">اسم العميل (اختياري)<input name="customer" maxlength="200" autocomplete="off"></label>
 <label id="customerPhoneField">رقم واتساب العميل<input name="whatsapp" type="tel" dir="ltr" inputmode="tel" maxlength="40" placeholder="+962…" autocomplete="off"></label>
 <label>نوع الاشتراك<select name="plan" required><option value="shared">اشتراك مشترك</option><option value="private">اشتراك خاص</option><option value="custom">نوع اشتراك مخصص</option></select></label>
 <label id="customPlanField" class="wide" hidden>نوع الاشتراك المخصص<input name="customPlan" maxlength="120"></label>
@@ -258,5 +346,20 @@
 <div class="actions"><button class="primary" id="backupSubmit">تنزيل</button><button type="button" class="secondary" id="backupCancel">إلغاء</button></div>
 </form>
 </dialog>
+<dialog id="conflictDialog" aria-labelledby="conflictTitle">
+<div class="conflict-dialog-body">
+<h2 id="conflictTitle">حل تعارضات المزامنة</h2>
+<p>تم عزل السجلات المتعارضة فقط بينما تستمر بقية السجلات بالمزامنة.</p>
+<div id="conflictList"></div>
+<div class="actions"><button type="button" id="conflictClose" class="secondary">إغلاق</button></div>
+</div>
+</dialog>
+<div class="mobile-bottom-bar" role="navigation" aria-label="تنقل الجوال السريع">
+<a href="#dashboard" data-mobile-route="dashboard"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10 9-7 9 7v10H3zM9 20v-6h6v6"/></svg><span>الرئيسية</span></a>
+<a href="#customers" data-mobile-route="customers"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m2-15a3 3 0 0 1 0 6m1 3a4 4 0 0 1 3 4v2"/></svg><span>العملاء</span></a>
+<a href="#new" class="mobile-fab" data-mobile-route="new" aria-label="إضافة عميل واشتراك">＋</a>
+<a href="#reports" data-mobile-route="reports"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20v-5m7 5V9m7 11V4"/></svg><span>التقارير</span></a>
+<a href="#cloud" data-mobile-route="cloud"><svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18H6a4 4 0 0 1-1-8 7 7 0 0 1 13-1 4.5 4.5 0 0 1 0 9h-1m-5 2v-8m-3 3 3-3 3 3"/></svg><span>المزامنة</span></a>
+</div>
 </body>
 </html>
