@@ -34,6 +34,29 @@
     return Number.isFinite(n) && n >= 0 ? n : null;
   }
 
+  function normalizeTimeHHMM(value) {
+    const raw = String(value || '').trim();
+    if (!raw) return '';
+    const m = raw.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+    if (!m) return '';
+    const hh = Number(m[1]);
+    const mm = Number(m[2]);
+    if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return '';
+    return String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
+  }
+
+  function toPositiveIntOrNull(value, max = 36500) {
+    const n = toNumberOrNull(value);
+    if (n === null) return null;
+    const rounded = Math.round(n);
+    return rounded >= 1 && rounded <= max ? rounded : null;
+  }
+
+  function toMoneyOrNull(value) {
+    const n = toNumberOrNull(value);
+    return n === null ? null : Math.round(n * 100) / 100;
+  }
+
   function computeBackoffMs(retries) {
     const idx = Math.max(0, Math.min(Number(retries) || 0, BACKOFF_SCHEDULE_MS.length - 1));
     return BACKOFF_SCHEDULE_MS[idx];
@@ -138,6 +161,12 @@
     const payments = [];
     const tasks = [];
 
+    const validRecordIds = new Set();
+    for (const raw of legacyRecords || []) {
+      if (!raw || !raw.id || (raw.type !== 'sale' && raw.type !== 'stock')) continue;
+      validRecordIds.add(isValidUuid(raw.id) ? raw.id : await deterministicUuid('record:' + raw.id));
+    }
+
     for (const raw of legacyRecords || []) {
       if (!raw || !raw.id || !raw.type) continue;
       const stableId = isValidUuid(raw.id) ? raw.id : await deterministicUuid('record:' + raw.id);
@@ -211,8 +240,11 @@
         ? await encryptCredentials(creds, passphrase, { iterations })
         : null;
 
-      const renewedFromId = raw.renewedFrom
+      const rawRenewedFromId = raw.renewedFrom
         ? (isValidUuid(raw.renewedFrom) ? raw.renewedFrom : await deterministicUuid('record:' + raw.renewedFrom))
+        : null;
+      const renewedFromId = rawRenewedFromId && validRecordIds.has(rawRenewedFromId) && rawRenewedFromId !== stableId
+        ? rawRenewedFromId
         : null;
 
       subscriptions.push({
@@ -220,24 +252,24 @@
         customer_id: customerId,
         supplier_id: supplierId,
         record_kind: raw.type,
-        title: String(raw.title || raw.customPlan || 'اشتراك').trim() || 'اشتراك',
+        title: (String(raw.title || raw.customPlan || 'اشتراك').trim() || 'اشتراك').slice(0, 200),
         plan_type: ['shared', 'private', 'custom'].includes(raw.plan) ? raw.plan : '',
-        custom_plan: String(raw.customPlan || '').trim(),
+        custom_plan: String(raw.customPlan || '').trim().slice(0, 120),
         activation_date: raw.date,
-        activation_time: String(raw.time || '').trim(),
-        duration_value: raw.duration ? Number(raw.duration) : null,
+        activation_time: normalizeTimeHHMM(raw.time),
+        duration_value: toPositiveIntOrNull(raw.duration),
         duration_unit: ['days', 'months', 'years'].includes(raw.unit) ? raw.unit : '',
-        custom_unit_name: String(raw.unitName || '').trim(),
-        custom_unit_days: raw.unitDays ? Number(raw.unitDays) : null,
+        custom_unit_name: String(raw.unitName || '').trim().slice(0, 60),
+        custom_unit_days: toPositiveIntOrNull(raw.unitDays),
         end_date: raw.endDate || null,
         sale_date: raw.type === 'sale' ? (raw.saleDate || raw.date) : null,
-        currency: normalizeCurrency(raw.currency),
-        wholesale_cost: toNumberOrNull(raw.wholesale),
-        sale_price: toNumberOrNull(raw.salePrice),
-        total_amount: toNumberOrNull(raw.amount || raw.salePrice),
+        currency: normalizeCurrency(raw.currency).slice(0, 20),
+        wholesale_cost: toMoneyOrNull(raw.wholesale),
+        sale_price: toMoneyOrNull(raw.salePrice),
+        total_amount: toMoneyOrNull(raw.amount || raw.salePrice),
         renewed_from_id: renewedFromId,
         credentials_encrypted: credentialsEncrypted,
-        notes: String(raw.notes || ''),
+        notes: String(raw.notes || '').slice(0, 4000),
         version: 1,
         deleted_at: null
       });

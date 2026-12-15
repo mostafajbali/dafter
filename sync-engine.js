@@ -288,7 +288,7 @@
     }
     channel.subscribe(status => {
       if (status === 'SUBSCRIBED') {
-        refreshCountsAndStatus('synced').catch(() => {});
+        refreshCountsAndStatus().catch(() => {});
       }
     });
     realtimeChannel = channel;
@@ -305,11 +305,18 @@
 
     if (!baseSnapshot) {
       // Insert or idempotent upsert on PK id
-      const { data, error } = await client
+      let { data, error } = await client
         .from(entity)
         .upsert(cleanPayload, { onConflict: 'id' })
         .select()
         .single();
+      // If a legacy subscription references a deleted parent renewed_from_id, retry safely with null
+      if (error && entity === 'subscriptions' && cleanPayload.renewed_from_id && String(error.code) === '23503') {
+        const retryPayload = { ...cleanPayload, renewed_from_id: null };
+        const retryRes = await client.from(entity).upsert(retryPayload, { onConflict: 'id' }).select().single();
+        data = retryRes.data;
+        error = retryRes.error;
+      }
       if (error) throw error;
       await idbPut(entity, data);
       return true;
@@ -390,10 +397,15 @@
           await refreshCountsAndStatus();
           return;
         }
-        // Flush in PostgreSQL FK topological order, then chronologically
+        // Flush in PostgreSQL FK topological order, parent subscriptions before renewals, then chronologically
         outbox.sort((a, b) => {
           const rankDiff = (ENTITY_FLUSH_ORDER[a.entity] ?? 99) - (ENTITY_FLUSH_ORDER[b.entity] ?? 99);
           if (rankDiff !== 0) return rankDiff;
+          if (a.entity === 'subscriptions' && b.entity === 'subscriptions') {
+            const aRen = a.payload?.renewed_from_id ? 1 : 0;
+            const bRen = b.payload?.renewed_from_id ? 1 : 0;
+            if (aRen !== bRen) return aRen - bRen;
+          }
           return String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
         });
         emitStatus({ state: 'syncing', pending: outbox.length });
@@ -609,6 +621,15 @@
     window.dispatchEvent(new CustomEvent('dafter-auth-changed', { detail: { user: null } }));
   }
 
+  async function retryAllPendingNow() {
+    const outbox = await idbAll('sync_outbox');
+    for (const op of outbox) {
+      await idbPut('sync_outbox', { ...op, nextRetryAt: 0 });
+    }
+    await flushOutbox();
+    await deltaPullAll();
+  }
+
   globalScope.DafterSync = {
     DB_NAME,
     DB_VERSION,
@@ -623,6 +644,7 @@
     initSupabaseClient,
     disconnectRealtime,
     flushOutbox,
+    retryAllPendingNow,
     deltaPullAll,
     resolveConflict,
     refreshCountsAndStatus,

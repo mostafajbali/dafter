@@ -474,10 +474,16 @@ async function mirrorRecordsToSyncEngine(changedRecord, deletedId, passphraseOve
   if (!window.DafterSync || !window.DafterCore) return;
   try {
     if (deletedId) {
-      const existingSub = await window.DafterSync.idbGet('subscriptions', deletedId);
-      if (existingSub) await window.DafterSync.saveEntity('subscriptions', existingSub, { action: 'delete', baseSnapshot: existingSub });
-      const existingTask = await window.DafterSync.idbGet('tasks', deletedId);
-      if (existingTask) await window.DafterSync.saveEntity('tasks', existingTask, { action: 'delete', baseSnapshot: existingTask });
+      const candidateIds = [deletedId];
+      if (window.DafterCore && !window.DafterCore.isValidUuid(deletedId)) {
+        candidateIds.push(await window.DafterCore.deterministicUuid('record:' + deletedId));
+      }
+      for (const cid of candidateIds) {
+        const existingSub = await window.DafterSync.idbGet('subscriptions', cid);
+        if (existingSub) await window.DafterSync.saveEntity('subscriptions', existingSub, { action: 'delete', baseSnapshot: existingSub });
+        const existingTask = await window.DafterSync.idbGet('tasks', cid);
+        if (existingTask) await window.DafterSync.saveEntity('tasks', existingTask, { action: 'delete', baseSnapshot: existingTask });
+      }
       return;
     }
     if (!changedRecord) return;
@@ -1252,7 +1258,15 @@ async function importBackup(backup, passphrase = '') {
       }
       await loadRelationalCaches();
       render();
-      window.DafterSync.flushOutbox().catch(() => {});
+      await window.DafterSync.flushOutbox();
+      const remaining = await window.DafterSync.idbAll('sync_outbox');
+      if (remaining.length === 0) {
+        byId('status').textContent = t('السجلات المستوردة — {count}', { count: format.format(added) }) + ' · ' + t('تمت المزامنة السحابية بنجاح.');
+      } else {
+        byId('status').textContent = t('السجلات المستوردة — {count}', { count: format.format(added) }) + ` · بانتظار رفع (${format.format(remaining.length)}) — افتح المزامنة السحابية للتفاصيل.`;
+      }
+      if (location.hash.startsWith('#customer/')) showRoute();
+      return;
     } catch { /* Keep local import intact even if cloud mirror partially skips */ }
   }
   byId('status').textContent = t('السجلات المستوردة — {count}', { count: format.format(added) });
@@ -1948,11 +1962,30 @@ async function renderSyncDiagnostics(statusDetail) {
       [t('الدفعات'), format.format(pays.filter(x => !x.deleted_at).length)],
       [t('آخر مزامنة'), st.lastSyncedAt ? st.lastSyncedAt.slice(11, 19) : '—']
     ];
-    host.replaceChildren(...items.map(([lbl, val]) => {
+    const firstErrorOp = outbox.find(o => o.lastError);
+    if (firstErrorOp) {
+      items.push([t('آخر خطأ مزامنة'), `${firstErrorOp.entity}: ${firstErrorOp.lastError}`]);
+    }
+    const nodes = items.map(([lbl, val]) => {
       const box = element('div', '', 'sync-diag-item');
       box.append(element('small', lbl), element('strong', val));
       return box;
-    }));
+    });
+    if (outbox.length > 0 && window.DafterSync.retryAllPendingNow) {
+      const retryWrap = element('div', '', 'sync-diag-item');
+      const retryBtn = element('button', t('إعادة محاولة الرفع الآن'), 'primary');
+      retryBtn.onclick = async () => {
+        retryBtn.disabled = true;
+        await window.DafterSync.retryAllPendingNow();
+        await projectRelationalToRecords();
+        await loadRelationalCaches();
+        render();
+        await renderSyncDiagnostics();
+      };
+      retryWrap.append(retryBtn);
+      nodes.push(retryWrap);
+    }
+    host.replaceChildren(...nodes);
   } catch { /* Ignore if DB not yet open */ }
 }
 
