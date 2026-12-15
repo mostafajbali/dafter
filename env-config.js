@@ -15,6 +15,22 @@
     isStaging: false
   });
 
+  const STAGING_PREVIEW_ENV = Object.freeze({
+    name: 'staging',
+    labelAr: 'بيئة الاختبار · دافتر سترنق',
+    labelEn: 'Staging · Dafter Staging',
+    projectRef: 'vlvuaiwtnkristxmitzw',
+    supabaseUrl: 'https://vlvuaiwtnkristxmitzw.supabase.co',
+    publishableKey: 'sb_publishable_fToqAlCP6V_FZ8StP07VcA_5CEk3QAI',
+    vapidPublicKey: '',
+    isStaging: true
+  });
+
+  function isVercelPreviewHost() {
+    if (typeof location === 'undefined') return false;
+    return /\.vercel\.app$/i.test(location.hostname);
+  }
+
   function isLocalOrTestHost() {
     if (typeof location === 'undefined') return true;
     const h = location.hostname;
@@ -69,7 +85,7 @@
     return null;
   }
 
-  const activeEnv = readStagingOverride() || PRODUCTION_ENV;
+  const activeEnv = readStagingOverride() || (isVercelPreviewHost() ? STAGING_PREVIEW_ENV : PRODUCTION_ENV);
 
   globalScope.DAFTER_ENV = activeEnv;
   globalScope.DAFTER_PRODUCTION_REF = PRODUCTION_ENV.projectRef;
