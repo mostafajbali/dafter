@@ -507,6 +507,89 @@
     }
   });
 
+  function ensureAuthClient() {
+    const env = globalScope.DAFTER_ENV;
+    if (!env || !globalScope.supabase?.createClient) return null;
+    if (!supabaseClient) {
+      supabaseClient = globalScope.supabase.createClient(env.supabaseUrl, env.publishableKey, {
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'dafter-sb-auth-' + env.projectRef },
+        realtime: { params: { eventsPerSecond: 5 } }
+      });
+    }
+    return supabaseClient;
+  }
+
+  async function clearAllLocalStores() {
+    const db = await openV2Database();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORES, 'readwrite');
+      for (const name of STORES) tx.objectStore(name).clear();
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+    });
+  }
+
+  async function activateSignedInSession(session) {
+    if (!session?.user) return null;
+    const prevUserId = (await idbGet('sync_meta', 'activeUserId'))?.value;
+    if (prevUserId && prevUserId !== session.user.id) {
+      await clearAllLocalStores();
+    }
+    await idbPut('sync_meta', { key: 'activeUserId', value: session.user.id });
+    subscribeRealtime();
+    await flushOutbox();
+    await deltaPullAll();
+    window.dispatchEvent(new CustomEvent('dafter-auth-changed', { detail: { user: session.user } }));
+    return session.user;
+  }
+
+  async function restoreAuthSession() {
+    const client = ensureAuthClient();
+    if (!client) return null;
+    try {
+      const { data, error } = await client.auth.getSession();
+      if (error || !data?.session?.user) return null;
+      return await activateSignedInSession(data.session);
+    } catch {
+      return null;
+    }
+  }
+
+  async function signInWithEmail(email, password) {
+    const client = ensureAuthClient();
+    if (!client) throw new Error('Supabase client unavailable');
+    const { data, error } = await client.auth.signInWithPassword({ email: email.trim(), password });
+    if (error) throw error;
+    const user = await activateSignedInSession(data.session);
+    return { user, session: data.session };
+  }
+
+  async function signUpWithEmail(email, password) {
+    const client = ensureAuthClient();
+    if (!client) throw new Error('Supabase client unavailable');
+    const { data, error } = await client.auth.signUp({ email: email.trim(), password });
+    if (error) throw error;
+    if (data?.session?.user) {
+      const user = await activateSignedInSession(data.session);
+      return { user, session: data.session, needsConfirmation: false };
+    }
+    return { user: data?.user || null, session: null, needsConfirmation: true };
+  }
+
+  async function signOutAndClearLocal() {
+    if (realtimeChannel && supabaseClient) {
+      await supabaseClient.removeChannel(realtimeChannel).catch(() => {});
+      realtimeChannel = null;
+    }
+    if (supabaseClient) {
+      await supabaseClient.auth.signOut().catch(() => {});
+      supabaseClient = null;
+    }
+    await clearAllLocalStores();
+    await refreshCountsAndStatus('idle');
+    window.dispatchEvent(new CustomEvent('dafter-auth-changed', { detail: { user: null } }));
+  }
+
   globalScope.DafterSync = {
     DB_NAME,
     DB_VERSION,
@@ -524,6 +607,10 @@
     deltaPullAll,
     resolveConflict,
     refreshCountsAndStatus,
+    restoreAuthSession,
+    signInWithEmail,
+    signUpWithEmail,
+    signOutAndClearLocal,
     getStatus: () => ({ ...currentStatus })
   };
 })(typeof window !== 'undefined' ? window : globalThis);

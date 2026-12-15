@@ -11,18 +11,40 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./icon-192.png">
-<link rel="stylesheet" href="./style.css?v=29">
+<link rel="stylesheet" href="./style.css?v=30">
 <script src="./env-config.js" defer></script>
 <script src="./vendor/supabase.js" defer></script>
 <script src="./sync-core.js" defer></script>
-<script src="./sync-engine.js" defer></script>
+<script src="./sync-engine.js?v=30" defer></script>
 <script src="./i18n.js?v=28" defer></script>
 <script src="./backup.js" defer></script>
-<script src="./app.js?v=29" defer></script>
+<script src="./app.js?v=30" defer></script>
 <script src="./cloud-device.js" defer></script>
 <script src="./cloud.js?v=19" defer></script>
 </head>
 <body>
+<div id="authGate" class="auth-gate" hidden aria-labelledby="authGateTitle" role="dialog" aria-modal="true">
+<div class="auth-card">
+<div class="auth-brand">
+<img src="./icon-192.png" alt="" width="52" height="52">
+<div>
+<strong id="authGateTitle">MOJITAL DAFTER</strong>
+<small>إدارة الاشتراكات والأرباح بمزامنة سحابية تلقائية</small>
+</div>
+</div>
+<div class="auth-tabs" role="tablist">
+<button type="button" id="authTabSignIn" class="auth-tab active" role="tab" aria-selected="true">تسجيل الدخول</button>
+<button type="button" id="authTabSignUp" class="auth-tab" role="tab" aria-selected="false">إنشاء حساب جديد</button>
+</div>
+<form id="authGateForm" class="auth-form">
+<label>البريد الإلكتروني<input id="authGateEmail" type="email" autocomplete="email" required placeholder="name@example.com" dir="ltr"></label>
+<label>كلمة المرور<input id="authGatePassword" type="password" minlength="6" autocomplete="current-password" required placeholder="••••••••" dir="ltr"></label>
+<p id="authGateMessage" class="auth-message" role="alert"></p>
+<button type="submit" id="authGateSubmit" class="primary auth-submit">دخول إلى حسابي</button>
+</form>
+<p class="auth-footnote">يتم حفظ بياناتك ومزامنتها تلقائياً على جميع أجهزتك بمجرد تسجيل الدخول بهذا البريد.</p>
+</div>
+</div>
 <a class="skip-link" href="#main-content">انتقل إلى المحتوى</a>
 <div class="app-shell">
 <aside class="sidebar">
@@ -59,6 +81,7 @@
 <p class="workspace-title" id="workspaceTitle"></p>
 <div class="workspace-controls">
 <a id="syncStatusBadge" class="sync-pill idle" href="#cloud" aria-live="polite">محلي</a>
+<button type="button" id="topSignOutBtn" class="secondary top-signout" hidden>تسجيل الخروج</button>
 <button type="button" id="themeToggle" class="theme-toggle" aria-label="تبديل المظهر الفاتح والداكن" title="تبديل المظهر">🌙</button>
 <label class="language-picker"><span>اللغة</span>
 <select id="languagePicker"><option value="ar" lang="ar">العربية</option><option value="en" lang="en">English</option></select>

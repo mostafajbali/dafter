@@ -1937,3 +1937,123 @@ window.addEventListener('hashchange', syncMobileBottomBar);
 window.addEventListener('dafter-sync-status', e => renderSyncDiagnostics(e.detail));
 window.addEventListener('dafter-records-ready', () => { syncMobileBottomBar(); renderSyncDiagnostics(); });
 syncMobileBottomBar();
+
+// === Full-Screen SaaS Auth Gate (Auto-Sync on Login, Sign Up, Clean Sign Out) ===
+(function initAuthGate() {
+  const gate = byId('authGate');
+  const formEl = byId('authGateForm');
+  const tabIn = byId('authTabSignIn');
+  const tabUp = byId('authTabSignUp');
+  const emailInput = byId('authGateEmail');
+  const passInput = byId('authGatePassword');
+  const msgEl = byId('authGateMessage');
+  const submitBtn = byId('authGateSubmit');
+  const signOutBtn = byId('topSignOutBtn');
+  if (!gate || !formEl) return;
+
+  let mode = 'signin';
+  const requireAuthGate = Boolean(window.DAFTER_ENV?.isStaging);
+
+  function setMode(nextMode) {
+    mode = nextMode;
+    tabIn.classList.toggle('active', mode === 'signin');
+    tabUp.classList.toggle('active', mode === 'signup');
+    tabIn.setAttribute('aria-selected', String(mode === 'signin'));
+    tabUp.setAttribute('aria-selected', String(mode === 'signup'));
+    passInput.autocomplete = mode === 'signup' ? 'new-password' : 'current-password';
+    submitBtn.textContent = mode === 'signup' ? t('إنشاء حساب جديد') : t('دخول إلى حسابي');
+    msgEl.textContent = '';
+    msgEl.classList.remove('success');
+  }
+
+  tabIn.onclick = () => setMode('signin');
+  tabUp.onclick = () => setMode('signup');
+
+  function applyAuthUser(user) {
+    if (user) {
+      gate.hidden = true;
+      if (signOutBtn) {
+        signOutBtn.hidden = false;
+        signOutBtn.title = user.email || '';
+      }
+    } else {
+      if (signOutBtn) signOutBtn.hidden = true;
+      if (requireAuthGate) gate.hidden = false;
+    }
+  }
+
+  formEl.onsubmit = async event => {
+    event.preventDefault();
+    if (!window.DafterSync) return;
+    const email = emailInput.value.trim();
+    const password = passInput.value;
+    if (!email || !password) return;
+    submitBtn.disabled = true;
+    msgEl.textContent = '';
+    msgEl.classList.remove('success');
+    try {
+      if (mode === 'signup') {
+        const res = await window.DafterSync.signUpWithEmail(email, password);
+        if (res.needsConfirmation) {
+          msgEl.classList.add('success');
+          msgEl.textContent = t('تم إنشاء الحساب! افحص بريدك الإلكتروني لتأكيد الحساب ثم سجّل الدخول.');
+          setMode('signin');
+        } else {
+          applyAuthUser(res.user);
+          await projectRelationalToRecords();
+          await loadRelationalCaches();
+          render();
+          byId('status').textContent = t('مرحباً بك! تم إنشاء حسابك وتفعيل المزامنة التلقائية.');
+        }
+      } else {
+        const res = await window.DafterSync.signInWithEmail(email, password);
+        applyAuthUser(res.user);
+        await projectRelationalToRecords();
+        await loadRelationalCaches();
+        render();
+        byId('status').textContent = t('تم تسجيل الدخول وجلب بياناتك تلقائياً.');
+      }
+    } catch (err) {
+      msgEl.textContent = err?.message || t('تعذّر إتمام العملية. تأكد من البريد وكلمة المرور.');
+    } finally {
+      submitBtn.disabled = false;
+    }
+  };
+
+  if (signOutBtn) {
+    signOutBtn.onclick = async () => {
+      if (!window.DafterSync) return;
+      await window.DafterSync.signOutAndClearLocal();
+      records = [];
+      suppliersData = [];
+      expensesData = [];
+      paymentsData = [];
+      render();
+      applyAuthUser(null);
+      byId('status').textContent = t('تم تسجيل الخروج.');
+    };
+  }
+
+  window.addEventListener('dafter-auth-changed', async ev => {
+    const user = ev.detail?.user || null;
+    applyAuthUser(user);
+    if (user) {
+      await projectRelationalToRecords();
+      await loadRelationalCaches();
+      render();
+    }
+  });
+
+  if (requireAuthGate && window.DafterSync) {
+    gate.hidden = false;
+    window.addEventListener('dafter-records-ready', async () => {
+      const user = await window.DafterSync.restoreAuthSession();
+      applyAuthUser(user);
+      if (user) {
+        await projectRelationalToRecords();
+        await loadRelationalCaches();
+        render();
+      }
+    });
+  }
+})();
