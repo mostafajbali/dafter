@@ -1455,6 +1455,11 @@ a.metric:hover {
 @media (max-width: 520px) {
   .auth-row-2 { grid-template-columns: minmax(0, 1fr); }
 }
+.field-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
 .req-star {
   color: #dc2626;
   font-weight: 700;
@@ -1465,14 +1470,16 @@ a.metric:hover {
   align-items: center;
 }
 .password-wrap input {
-  padding-inline-end: 46px;
+  padding-right: 46px;
+  padding-left: 12px;
 }
 .password-eye {
   position: absolute;
-  inset-inline-end: 4px;
-  min-width: 36px;
-  min-height: 36px;
-  padding: 4px 8px;
+  right: 6px;
+  left: auto;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 4px 6px;
   background: transparent;
   color: var(--muted);
   border-radius: 8px;
@@ -1516,4 +1523,60 @@ a.metric:hover {
   font-size: .84rem;
   font-weight: 600;
   text-decoration: underline;
+}
+
+/* === Branded MOJITAL Splash Loader === */
+.app-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 25% 20%, rgba(217, 237, 169, 0.2), transparent 52%),
+    linear-gradient(145deg, #071913 0%, #0f3025 56%, #164435 100%);
+  color: #f4f8f5;
+  transition: opacity .25s ease;
+}
+.splash-inner {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  text-align: center;
+}
+.splash-logo-ring {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  display: grid;
+  place-items: center;
+}
+.splash-logo-ring img {
+  border-radius: 18px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+  z-index: 1;
+}
+.splash-spinner {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 3px solid rgba(217, 237, 169, 0.18);
+  border-top-color: #d9eda9;
+  border-right-color: #34d399;
+  animation: mojital-spin .9s cubic-bezier(.45, .05, .55, .95) infinite;
+}
+@keyframes mojital-spin {
+  to { transform: rotate(360deg); }
+}
+.splash-inner strong {
+  font-size: 1.25rem;
+  letter-spacing: .06em;
+  color: #ffffff;
+}
+.splash-inner small {
+  color: #d9eda9;
+  font-size: .88rem;
+  font-weight: 500;
+}
+@media (prefers-reduced-motion: reduce) {
+  .splash-spinner { animation: none; border-color: #d9eda9; }
 }

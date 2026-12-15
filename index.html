@@ -11,18 +11,28 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./icon-192.png">
-<link rel="stylesheet" href="./style.css?v=31">
+<link rel="stylesheet" href="./style.css?v=34">
 <script src="./env-config.js" defer></script>
 <script src="./vendor/supabase.js" defer></script>
 <script src="./sync-core.js?v=33" defer></script>
 <script src="./sync-engine.js?v=33" defer></script>
 <script src="./i18n.js?v=28" defer></script>
 <script src="./backup.js" defer></script>
-<script src="./app.js?v=33" defer></script>
+<script src="./app.js?v=34" defer></script>
 <script src="./cloud-device.js" defer></script>
 <script src="./cloud.js?v=19" defer></script>
 </head>
 <body>
+<div id="appSplash" class="app-splash" hidden aria-live="polite">
+<div class="splash-inner">
+<div class="splash-logo-ring">
+<span class="splash-spinner" aria-hidden="true"></span>
+<img src="./icon-192.png" alt="MOJITAL DAFTER" width="60" height="60">
+</div>
+<strong>MOJITAL DAFTER</strong>
+<small>جارٍ تحميل حسابك ومزامنة بياناتك…</small>
+</div>
+</div>
 <div id="authGate" class="auth-gate" hidden aria-labelledby="authGateTitle" role="dialog" aria-modal="true">
 <div class="auth-card">
 <div class="auth-brand">
@@ -38,14 +48,14 @@
 </div>
 <form id="authGateForm" class="auth-form" novalidate>
 <div id="authSignUpFields" class="auth-signup-fields" hidden>
-<label>الاسم الكامل <span class="req-star">*</span><input id="authGateName" type="text" maxlength="100" autocomplete="name" placeholder="مثلاً: مصطفى الجبالي" disabled></label>
+<label><span class="field-label">الاسم الكامل <span class="req-star">*</span></span><input id="authGateName" type="text" maxlength="100" autocomplete="name" placeholder="مثلاً: مصطفى الجبالي" disabled></label>
 <div class="auth-row-2">
-<label>اسم المتجر (اختياري)<input id="authGateStore" type="text" maxlength="100" autocomplete="organization" placeholder="مثلاً: متجر موجيتال" disabled></label>
-<label>رقم الجوال / واتساب (اختياري)<input id="authGatePhone" type="tel" dir="ltr" inputmode="tel" maxlength="30" autocomplete="tel" placeholder="+962…" disabled></label>
+<label><span class="field-label">اسم المتجر (اختياري)</span><input id="authGateStore" type="text" maxlength="100" autocomplete="organization" placeholder="مثلاً: متجر موجيتال" disabled></label>
+<label><span class="field-label">رقم الجوال / واتساب (اختياري)</span><input id="authGatePhone" type="tel" dir="ltr" inputmode="tel" maxlength="30" autocomplete="tel" placeholder="+962…" disabled></label>
 </div>
 </div>
-<label>البريد الإلكتروني <span class="req-star">*</span><input id="authGateEmail" type="email" autocomplete="email" required placeholder="name@example.com" dir="ltr"></label>
-<label>كلمة المرور <span class="req-star">*</span>
+<label><span class="field-label">البريد الإلكتروني <span class="req-star">*</span></span><input id="authGateEmail" type="email" autocomplete="email" required placeholder="name@example.com" dir="ltr"></label>
+<label><span class="field-label">كلمة المرور <span class="req-star">*</span></span>
 <div class="password-wrap">
 <input id="authGatePassword" type="password" minlength="8" autocomplete="current-password" required placeholder="8 أحرف على الأقل" dir="ltr">
 <button type="button" id="authTogglePassword" class="password-eye" aria-label="إظهار أو إخفاء كلمة المرور">👁️</button>
@@ -56,7 +66,7 @@
 <small id="authStrengthLabel"></small>
 </div>
 <div id="authConfirmWrap" hidden>
-<label>تأكيد كلمة المرور <span class="req-star">*</span><input id="authGateConfirm" type="password" minlength="8" autocomplete="new-password" placeholder="أعد كتابة كلمة المرور" dir="ltr" disabled></label>
+<label><span class="field-label">تأكيد كلمة المرور <span class="req-star">*</span></span><input id="authGateConfirm" type="password" minlength="8" autocomplete="new-password" placeholder="أعد كتابة كلمة المرور" dir="ltr" disabled></label>
 </div>
 <div id="authSignInHelpers" class="auth-helpers">
 <button type="button" id="authForgotBtn" class="text-link-btn">نسيت كلمة المرور؟</button>

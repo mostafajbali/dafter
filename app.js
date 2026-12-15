@@ -2127,8 +2127,11 @@ syncMobileBottomBar();
 
   function applyAuthUser(user) {
     const welcomeP = document.querySelector('.welcome-copy p');
+    const legacyCloudSignIn = byId('cloudSignIn');
     if (user) {
       gate.hidden = true;
+      if (byId('appSplash')) byId('appSplash').hidden = true;
+      if (legacyCloudSignIn) legacyCloudSignIn.hidden = true;
       const meta = user.user_metadata || {};
       const displayName = meta.full_name || user.email?.split('@')[0] || '';
       const storeName = meta.store_name || '';
@@ -2149,7 +2152,9 @@ syncMobileBottomBar();
     } else {
       if (userBadge) userBadge.hidden = true;
       if (signOutBtn) signOutBtn.hidden = true;
+      if (legacyCloudSignIn) legacyCloudSignIn.hidden = false;
       if (welcomeP) welcomeP.textContent = t('مرحباً بعودتك');
+      if (byId('appSplash')) byId('appSplash').hidden = true;
       if (requireAuthGate) gate.hidden = false;
     }
   }
@@ -2250,14 +2255,20 @@ syncMobileBottomBar();
   });
 
   if (requireAuthGate && window.DafterSync) {
-    gate.hidden = false;
+    const splash = byId('appSplash');
+    if (splash) splash.hidden = false;
+    gate.hidden = true;
     window.addEventListener('dafter-records-ready', async () => {
-      const user = await window.DafterSync.restoreAuthSession();
-      applyAuthUser(user);
-      if (user) {
-        await projectRelationalToRecords();
-        await loadRelationalCaches();
-        render();
+      try {
+        const user = await window.DafterSync.restoreAuthSession();
+        applyAuthUser(user);
+        if (user) {
+          await projectRelationalToRecords();
+          await loadRelationalCaches();
+          render();
+        }
+      } finally {
+        if (splash) splash.hidden = true;
       }
     });
   }
