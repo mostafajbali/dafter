@@ -470,7 +470,7 @@ function recordTransaction(mode, update) {
   });
 }
 
-async function mirrorRecordsToSyncEngine(changedRecord, deletedId) {
+async function mirrorRecordsToSyncEngine(changedRecord, deletedId, passphraseOverride) {
   if (!window.DafterSync || !window.DafterCore) return;
   try {
     if (deletedId) {
@@ -481,7 +481,7 @@ async function mirrorRecordsToSyncEngine(changedRecord, deletedId) {
       return;
     }
     if (!changedRecord) return;
-    const phrase = typeof syncPhrase === 'string' ? syncPhrase : '';
+    const phrase = passphraseOverride || (typeof syncPhrase === 'string' ? syncPhrase : '');
     const migrated = await window.DafterCore.migrateLegacyRecords([changedRecord], { passphrase: phrase });
     for (const c of migrated.customers) {
       const prev = await window.DafterSync.idbGet('customers', c.id);
@@ -1209,7 +1209,7 @@ function openBackupDialog(file) {
   backupDialog.showModal();
 }
 
-async function importBackup(backup) {
+async function importBackup(backup, passphrase = '') {
   if (backup.version !== 1 || !Array.isArray(backup.records)) throw new Error('Invalid backup');
   const imported = backup.records.map(normalize);
   let added = 0;
@@ -1224,6 +1224,37 @@ async function importBackup(backup) {
       };
     }
   });
+  // Mirror all imported records into the relational cloud sync engine so they auto-upload to Supabase
+  if (window.DafterSync && window.DafterCore && imported.length) {
+    try {
+      const phrase = passphrase || (typeof syncPhrase === 'string' ? syncPhrase : '');
+      const migrated = await window.DafterCore.migrateLegacyRecords(imported, { passphrase: phrase });
+      for (const c of migrated.customers) {
+        const prev = await window.DafterSync.idbGet('customers', c.id);
+        await window.DafterSync.saveEntity('customers', prev ? { ...c, version: prev.version } : c, { baseSnapshot: prev });
+      }
+      for (const s of migrated.suppliers) {
+        const prev = await window.DafterSync.idbGet('suppliers', s.id);
+        await window.DafterSync.saveEntity('suppliers', prev ? { ...s, version: prev.version } : s, { baseSnapshot: prev });
+      }
+      for (const sub of migrated.subscriptions) {
+        const prev = await window.DafterSync.idbGet('subscriptions', sub.id);
+        const next = prev ? { ...sub, version: prev.version, credentials_encrypted: sub.credentials_encrypted ?? prev.credentials_encrypted } : sub;
+        await window.DafterSync.saveEntity('subscriptions', next, { baseSnapshot: prev });
+      }
+      for (const p of migrated.payments) {
+        const prev = await window.DafterSync.idbGet('payments', p.id);
+        if (!prev) await window.DafterSync.saveEntity('payments', p);
+      }
+      for (const tsk of migrated.tasks) {
+        const prev = await window.DafterSync.idbGet('tasks', tsk.id);
+        await window.DafterSync.saveEntity('tasks', prev ? { ...tsk, version: prev.version } : tsk, { baseSnapshot: prev });
+      }
+      await loadRelationalCaches();
+      render();
+      window.DafterSync.flushOutbox().catch(() => {});
+    } catch { /* Keep local import intact even if cloud mirror partially skips */ }
+  }
   byId('status').textContent = t('السجلات المستوردة — {count}', { count: format.format(added) });
   if (location.hash.startsWith('#customer/')) showRoute();
 }
@@ -1245,7 +1276,7 @@ byId('backupForm').onsubmit = async event => {
   const imported = encryptedImport;
   try {
     if (imported) {
-      await importBackup(await decryptBackup(imported, passphrase));
+      await importBackup(await decryptBackup(imported, passphrase), passphrase);
     } else {
       const backup = await encryptBackup(records, passphrase);
       const url = URL.createObjectURL(new Blob([JSON.stringify(backup)], { type: 'application/json' }));
