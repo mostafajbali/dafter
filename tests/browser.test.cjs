@@ -623,3 +623,113 @@ test('dark mode toggle, mobile bottom bar, expense editing, and sync diagnostics
     await page.close();
   }
 });
+
+test('two-device relational sync: Browser 1 syncs customer & offline expense to Browser 2 with zero duplicates', async () => {
+  const tables = { customers: new Map(), suppliers: new Map(), subscriptions: new Map(), payments: new Map(), expenses: new Map(), tasks: new Map() };
+  const flushOrder = [];
+  const ctx1 = await browser.newContext({ viewport: { width: 1280, height: 844 } });
+  const ctx2 = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const installSupabaseMock = async ctx => {
+    await ctx.route('https://czqwrwxegpsdkrrlvwyg.supabase.co/**', async route => {
+      const req = route.request();
+      const url = new URL(req.url());
+      if (url.pathname === '/auth/v1/user') {
+        await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ id: 'test-owner-uuid', email: 'test@mojital.local' }) });
+        return;
+      }
+      if (url.pathname === '/auth/v1/token') {
+        await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ access_token: 'mock-access', refresh_token: 'mock-refresh', expires_in: 3600, user: { id: 'test-owner-uuid' } }) });
+        return;
+      }
+      const match = url.pathname.match(/^\/rest\/v1\/(customers|suppliers|subscriptions|payments|expenses|tasks)$/);
+      if (match) {
+        const tbl = match[1];
+        const store = tables[tbl];
+        if (req.method() === 'GET') {
+          const rows = Array.from(store.values()).sort((a, b) => String(a.updated_at).localeCompare(String(b.updated_at)));
+          await route.fulfill({ contentType: 'application/json', body: JSON.stringify(rows) });
+          return;
+        }
+        if (req.method() === 'POST' || req.method() === 'PATCH') {
+          const body = req.postDataJSON();
+          const items = Array.isArray(body) ? body : [body];
+          const saved = [];
+          for (const item of items) {
+            const existing = store.get(item.id);
+            const row = {
+              ...(existing || {}),
+              ...item,
+              owner_id: 'test-owner-uuid',
+              version: existing ? (existing.version || 1) + 1 : 1,
+              updated_at: new Date(Date.now() + flushOrder.length * 10).toISOString()
+            };
+            store.set(row.id, row);
+            flushOrder.push(tbl);
+            saved.push(row);
+          }
+          const accept = req.headers()['accept'] || '';
+          const payload = accept.includes('vnd.pgrst.object+json') ? saved[0] : saved;
+          await route.fulfill({ status: req.method() === 'POST' ? 201 : 200, contentType: 'application/json', body: JSON.stringify(payload) });
+          return;
+        }
+      }
+      await route.fulfill({ contentType: 'application/json', body: '[]' });
+    });
+  };
+
+  try {
+    await Promise.all([installSupabaseMock(ctx1), installSupabaseMock(ctx2)]);
+    const page1 = await ctx1.newPage();
+    const page2 = await ctx2.newPage();
+    const errors = [];
+    page1.on('pageerror', e => errors.push('P1: ' + e.message));
+    page2.on('pageerror', e => errors.push('P2: ' + e.message));
+
+    await Promise.all([page1.goto(base), page2.goto(base)]);
+    await Promise.all([page1.locator('#renewalsEmpty').waitFor(), page2.locator('#renewalsEmpty').waitFor()]);
+
+    const mockSession = { access_token: 'mock-access', refresh_token: 'mock-refresh', expires_at: Math.floor(Date.now() / 1000) + 3600 };
+    await page1.evaluate(s => window.DafterSync.initSupabaseClient(s), mockSession);
+    await page2.evaluate(s => window.DafterSync.initSupabaseClient(s), mockSession);
+
+    // 1. Browser 1 adds a customer & subscription -> auto-flushes to cloud in FK order
+    await addTestCustomer(page1, '0790009999');
+    await page1.evaluate(() => window.DafterSync.flushOutbox());
+    assert.ok(tables.customers.size === 1, 'Customer must sync to cloud');
+    assert.ok(tables.subscriptions.size === 1, 'Subscription must sync to cloud');
+    const custIdx = flushOrder.indexOf('customers');
+    const subIdx = flushOrder.indexOf('subscriptions');
+    assert.ok(custIdx !== -1 && subIdx !== -1 && custIdx < subIdx, 'customers must flush before subscriptions (FK order)');
+
+    // 2. Browser 2 pulls delta -> customer appears automatically on mobile Browser 2
+    await page2.evaluate(() => window.DafterSync.deltaPullAll());
+    await page2.goto(new URL('#customers', base).href);
+    await page2.locator('#records').getByText('0790009999').waitFor();
+
+    // 3. Browser 1 goes OFFLINE, adds an expense -> stays queued in outbox -> comes ONLINE -> flushes with zero duplicates
+    await ctx1.setOffline(true);
+    await page1.goto(new URL('#expenses', base).href);
+    await page1.locator('#expenseTitleInput').fill('مصروف أوفلاين متزامن');
+    await page1.locator('#expenseAmountInput').fill('25');
+    await page1.locator('#expenseCurrencyInput').fill('USD');
+    await page1.locator('#expenseForm button[type=submit]').click();
+    await page1.locator('#expensesList').getByText('مصروف أوفلاين متزامن').waitFor();
+    assert.equal(tables.expenses.size, 0, 'Offline expense must wait in outbox while offline');
+
+    await ctx1.setOffline(false);
+    await page1.evaluate(() => window.DafterSync.flushOutbox());
+    assert.equal(tables.expenses.size, 1, 'Offline expense must flush automatically when back online');
+
+    // Re-running flushOutbox produces zero duplicates
+    await page1.evaluate(() => window.DafterSync.flushOutbox());
+    assert.equal(tables.expenses.size, 1, 'Outbox must not duplicate flushed expense');
+
+    // Browser 2 receives the synced expense automatically
+    await page2.evaluate(() => window.DafterSync.deltaPullAll());
+    await page2.goto(new URL('#expenses', base).href);
+    await page2.locator('#expensesList').getByText('مصروف أوفلاين متزامن').waitFor();
+    assert.deepEqual(errors, []);
+  } finally {
+    await Promise.all([ctx1.close(), ctx2.close()]);
+  }
+});

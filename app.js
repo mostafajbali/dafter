@@ -1792,8 +1792,8 @@ async function projectRelationalToRecords() {
         projected.push(normalize({
           id: sub.id,
           type: sub.record_kind === 'stock' ? 'stock' : 'sale',
-          customer: cust?.name || '',
-          whatsapp: cust?.whatsapp || '',
+          customer: cust?.full_name || cust?.name || '',
+          whatsapp: cust?.whatsapp_raw || cust?.whatsapp || '',
           title: sub.title || 'اشتراك',
           plan: sub.plan_type || '',
           customPlan: sub.custom_plan || '',
