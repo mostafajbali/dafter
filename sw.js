@@ -1,5 +1,5 @@
-const cacheName = 'dafter-shell-v35';
-const files = ['./', './index.html', './style.css?v=34', './env-config.js', './vendor/supabase.js', './sync-core.js?v=33', './sync-engine.js?v=33', './i18n.js?v=28', './backup.js', './app.js?v=34', './cloud-device.js', './cloud.js?v=19', './manifest.webmanifest', './icon-192.png', './icon-512.png', './whatsapp.png', './assets/ibm-plex-sans-arabic-400-arabic.woff2', './assets/ibm-plex-sans-arabic-400-latin.woff2', './assets/ibm-plex-sans-arabic-500-arabic.woff2', './assets/ibm-plex-sans-arabic-500-latin.woff2', './assets/ibm-plex-sans-arabic-600-arabic.woff2', './assets/ibm-plex-sans-arabic-600-latin.woff2', './assets/ibm-plex-sans-arabic-700-arabic.woff2', './assets/ibm-plex-sans-arabic-700-latin.woff2', './assets/noto-sans-arabic.woff2', './assets/dashboard-welcome.webp'];
+const cacheName = 'dafter-shell-v36';
+const files = ['./', './index.html', './style.css?v=34', './env-config.js', './vendor/supabase.js', './sync-core.js?v=33', './sync-engine.js?v=35', './i18n.js?v=28', './backup.js', './app.js?v=34', './cloud-device.js', './cloud.js?v=19', './manifest.webmanifest', './icon-192.png', './icon-512.png', './whatsapp.png', './assets/ibm-plex-sans-arabic-400-arabic.woff2', './assets/ibm-plex-sans-arabic-400-latin.woff2', './assets/ibm-plex-sans-arabic-500-arabic.woff2', './assets/ibm-plex-sans-arabic-500-latin.woff2', './assets/ibm-plex-sans-arabic-600-arabic.woff2', './assets/ibm-plex-sans-arabic-600-latin.woff2', './assets/ibm-plex-sans-arabic-700-arabic.woff2', './assets/ibm-plex-sans-arabic-700-latin.woff2', './assets/noto-sans-arabic.woff2', './assets/dashboard-welcome.webp'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(files.map(file => new Request(file, { cache: 'reload' })))));
 });
@@ -12,9 +12,15 @@ self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
   const path = event.request.mode === 'navigate' ? './' : event.request.url;
   const isAppFile = files.some(file => new URL(file, self.registration.scope).href === new URL(path, self.registration.scope).href);
-  if (isAppFile) {
-    const options = event.request.mode === 'navigate' ? { cache: 'no-cache' } : {};
-    event.respondWith(fetch(event.request, options).catch(() => caches.open(cacheName).then(cache => cache.match(path))));
+  if (!isAppFile) return;
+  if (event.request.mode === 'navigate') {
+    // HTML navigation: Network-First so new deployments arrive immediately, offline falls back to cache
+    event.respondWith(fetch(event.request, { cache: 'no-cache' }).catch(() => caches.open(cacheName).then(cache => cache.match('./'))));
+  } else {
+    // Versioned static JS/CSS/fonts/images: Cache-First for instant startup
+    event.respondWith(
+      caches.open(cacheName).then(cache => cache.match(event.request).then(cached => cached || fetch(event.request)))
+    );
   }
 });
 

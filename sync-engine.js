@@ -448,12 +448,13 @@
     if (!supabaseClient || !navigator.onLine) return;
     emitStatus({ state: 'syncing' });
     let changedAny = false;
-    for (const entity of RELATIONAL_STORES) {
+    const pageSize = 500;
+
+    await Promise.all(RELATIONAL_STORES.map(async entity => {
       const cursorEntry = await idbGet('sync_meta', 'cursor:' + entity);
       let cursor = cursorEntry?.value || '';
       let safeCursor = cursor;
       let hitSkipped = false;
-      const pageSize = 500;
 
       for (let page = 0; page < 20; page++) {
         let query = supabaseClient.from(entity).select('*').order('updated_at', { ascending: true }).limit(pageSize);
@@ -483,7 +484,8 @@
       if (safeCursor && safeCursor !== (cursorEntry?.value || '')) {
         await idbPut('sync_meta', { key: 'cursor:' + entity, value: safeCursor });
       }
-    }
+    }));
+
     await idbPut('sync_meta', { key: 'lastSyncedAt', value: new Date().toISOString() });
     await refreshCountsAndStatus();
     if (changedAny) {
@@ -542,16 +544,22 @@
     });
   }
 
-  async function activateSignedInSession(session) {
+  async function activateSignedInSession(session, { backgroundSync = false } = {}) {
     if (!session?.user) return null;
     const prevUserId = (await idbGet('sync_meta', 'activeUserId'))?.value;
-    if (prevUserId && prevUserId !== session.user.id) {
+    const switchedUser = Boolean(prevUserId && prevUserId !== session.user.id);
+    if (switchedUser) {
       await clearAllLocalStores();
     }
     await idbPut('sync_meta', { key: 'activeUserId', value: session.user.id });
     subscribeRealtime();
-    await flushOutbox();
-    await deltaPullAll();
+    const syncWork = () => flushOutbox().then(() => deltaPullAll()).catch(() => {});
+    if (backgroundSync && !switchedUser) {
+      // Unblock UI immediately using local IndexedDB cache; sync silently in background
+      syncWork();
+    } else {
+      await syncWork();
+    }
     window.dispatchEvent(new CustomEvent('dafter-auth-changed', { detail: { user: session.user } }));
     return session.user;
   }
@@ -562,7 +570,7 @@
     try {
       const { data, error } = await client.auth.getSession();
       if (error || !data?.session?.user) return null;
-      return await activateSignedInSession(data.session);
+      return await activateSignedInSession(data.session, { backgroundSync: true });
     } catch {
       return null;
     }
