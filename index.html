@@ -11,14 +11,14 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./icon-192.png">
-<link rel="stylesheet" href="./style.css?v=30">
+<link rel="stylesheet" href="./style.css?v=31">
 <script src="./env-config.js" defer></script>
 <script src="./vendor/supabase.js" defer></script>
 <script src="./sync-core.js" defer></script>
-<script src="./sync-engine.js?v=30" defer></script>
+<script src="./sync-engine.js?v=31" defer></script>
 <script src="./i18n.js?v=28" defer></script>
 <script src="./backup.js" defer></script>
-<script src="./app.js?v=30" defer></script>
+<script src="./app.js?v=31" defer></script>
 <script src="./cloud-device.js" defer></script>
 <script src="./cloud.js?v=19" defer></script>
 </head>
@@ -36,9 +36,31 @@
 <button type="button" id="authTabSignIn" class="auth-tab active" role="tab" aria-selected="true">تسجيل الدخول</button>
 <button type="button" id="authTabSignUp" class="auth-tab" role="tab" aria-selected="false">إنشاء حساب جديد</button>
 </div>
-<form id="authGateForm" class="auth-form">
-<label>البريد الإلكتروني<input id="authGateEmail" type="email" autocomplete="email" required placeholder="name@example.com" dir="ltr"></label>
-<label>كلمة المرور<input id="authGatePassword" type="password" minlength="6" autocomplete="current-password" required placeholder="••••••••" dir="ltr"></label>
+<form id="authGateForm" class="auth-form" novalidate>
+<div id="authSignUpFields" class="auth-signup-fields" hidden>
+<label>الاسم الكامل <span class="req-star">*</span><input id="authGateName" type="text" maxlength="100" autocomplete="name" placeholder="مثلاً: مصطفى الجبالي" disabled></label>
+<div class="auth-row-2">
+<label>اسم المتجر (اختياري)<input id="authGateStore" type="text" maxlength="100" autocomplete="organization" placeholder="مثلاً: متجر موجيتال" disabled></label>
+<label>رقم الجوال / واتساب (اختياري)<input id="authGatePhone" type="tel" dir="ltr" inputmode="tel" maxlength="30" autocomplete="tel" placeholder="+962…" disabled></label>
+</div>
+</div>
+<label>البريد الإلكتروني <span class="req-star">*</span><input id="authGateEmail" type="email" autocomplete="email" required placeholder="name@example.com" dir="ltr"></label>
+<label>كلمة المرور <span class="req-star">*</span>
+<div class="password-wrap">
+<input id="authGatePassword" type="password" minlength="8" autocomplete="current-password" required placeholder="8 أحرف على الأقل" dir="ltr">
+<button type="button" id="authTogglePassword" class="password-eye" aria-label="إظهار أو إخفاء كلمة المرور">👁️</button>
+</div>
+</label>
+<div id="authPasswordStrength" class="password-strength" hidden>
+<div class="strength-bar"><span id="authStrengthFill"></span></div>
+<small id="authStrengthLabel"></small>
+</div>
+<div id="authConfirmWrap" hidden>
+<label>تأكيد كلمة المرور <span class="req-star">*</span><input id="authGateConfirm" type="password" minlength="8" autocomplete="new-password" placeholder="أعد كتابة كلمة المرور" dir="ltr" disabled></label>
+</div>
+<div id="authSignInHelpers" class="auth-helpers">
+<button type="button" id="authForgotBtn" class="text-link-btn">نسيت كلمة المرور؟</button>
+</div>
 <p id="authGateMessage" class="auth-message" role="alert"></p>
 <button type="submit" id="authGateSubmit" class="primary auth-submit">دخول إلى حسابي</button>
 </form>
@@ -81,6 +103,7 @@
 <p class="workspace-title" id="workspaceTitle"></p>
 <div class="workspace-controls">
 <a id="syncStatusBadge" class="sync-pill idle" href="#cloud" aria-live="polite">محلي</a>
+<span id="topUserBadge" class="user-pill" hidden></span>
 <button type="button" id="topSignOutBtn" class="secondary top-signout" hidden>تسجيل الخروج</button>
 <button type="button" id="themeToggle" class="theme-toggle" aria-label="تبديل المظهر الفاتح والداكن" title="تبديل المظهر">🌙</button>
 <label class="language-picker"><span>اللغة</span>

@@ -12,7 +12,7 @@
   let supabaseClient = null;
   let realtimeChannel = null;
   let flushTimer = null;
-  let flushing = false;
+  let flushPromise = null;
   let currentStatus = { state: 'idle', pending: 0, conflicts: 0, lastSyncedAt: null, message: '' };
 
   function getDeviceId() {
@@ -378,12 +378,12 @@
   }
 
   async function flushOutbox() {
-    if (flushing || !supabaseClient || !navigator.onLine) {
+    if (flushPromise) return flushPromise;
+    if (!supabaseClient || !navigator.onLine) {
       await refreshCountsAndStatus();
       return;
     }
     const run = async () => {
-      flushing = true;
       try {
         const outbox = await idbAll('sync_outbox');
         if (outbox.length === 0) {
@@ -425,10 +425,11 @@
         await refreshCountsAndStatus();
         if (Number.isFinite(earliestRetry)) scheduleFlush(earliestRetry);
       } finally {
-        flushing = false;
+        flushPromise = null;
       }
     };
-    return navigator.locks ? navigator.locks.request('dafter-outbox-flush', run) : run();
+    flushPromise = navigator.locks ? navigator.locks.request('dafter-outbox-flush', run) : run();
+    return flushPromise;
   }
 
   async function deltaPullAll() {
@@ -564,16 +565,34 @@
     return { user, session: data.session };
   }
 
-  async function signUpWithEmail(email, password) {
+  async function signUpWithEmail(email, password, profile = {}) {
     const client = ensureAuthClient();
     if (!client) throw new Error('Supabase client unavailable');
-    const { data, error } = await client.auth.signUp({ email: email.trim(), password });
+    const cleanProfile = {
+      full_name: String(profile.full_name || '').trim(),
+      store_name: String(profile.store_name || '').trim(),
+      phone: String(profile.phone || '').trim()
+    };
+    const { data, error } = await client.auth.signUp({
+      email: email.trim(),
+      password,
+      options: { data: cleanProfile }
+    });
     if (error) throw error;
     if (data?.session?.user) {
       const user = await activateSignedInSession(data.session);
       return { user, session: data.session, needsConfirmation: false };
     }
     return { user: data?.user || null, session: null, needsConfirmation: true };
+  }
+
+  async function resetPassword(email) {
+    const client = ensureAuthClient();
+    if (!client) throw new Error('Supabase client unavailable');
+    const redirectTo = typeof location !== 'undefined' ? location.origin + location.pathname : undefined;
+    const { error } = await client.auth.resetPasswordForEmail(email.trim(), redirectTo ? { redirectTo } : undefined);
+    if (error) throw error;
+    return true;
   }
 
   async function signOutAndClearLocal() {
@@ -610,6 +629,7 @@
     restoreAuthSession,
     signInWithEmail,
     signUpWithEmail,
+    resetPassword,
     signOutAndClearLocal,
     getStatus: () => ({ ...currentStatus })
   };
