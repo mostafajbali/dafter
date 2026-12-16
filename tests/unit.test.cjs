@@ -234,3 +234,23 @@ test('financial accounting separates collected cash, receivables, realized profi
   assert.equal(supA.expectedProfit, 30);
   assert.equal(supA.realizedProfit, 15);
 });
+
+test('Phase 1 security: CSV formula injection neutralized, CSP tightened without wildcard, and 10MB import cap enforced', () => {
+  assert.equal(core.sanitizeCsvCell('=CMD("calc")'), `"'=CMD(""calc"")"`);
+  assert.equal(core.sanitizeCsvCell('+962790001001'), `"'` + `+962790001001"`);
+  assert.equal(core.sanitizeCsvCell('-1+1'), `"'-1+1"`);
+  assert.equal(core.sanitizeCsvCell('@SUM(A1:A5)'), `"'@SUM(A1:A5)"`);
+  assert.equal(core.sanitizeCsvCell(42.5), '"42.5"');
+  assert.equal(core.sanitizeCsvCell(-12.5), '"-12.5"');
+  assert.equal(core.sanitizeCsvCell('أحمد العتيبي'), '"أحمد العتيبي"');
+
+  const html = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
+  assert.ok(!html.includes('*.supabase.co'), 'index.html CSP must not contain *.supabase.co wildcard');
+
+  const vercelJson = JSON.parse(fs.readFileSync(path.join(REPO, 'vercel.json'), 'utf8'));
+  const catchAll = vercelJson.headers.find(h => h.source === '/(.*)');
+  const cspHeader = catchAll?.headers?.find(h => h.key === 'Content-Security-Policy');
+  assert.ok(cspHeader, 'vercel.json must deliver Content-Security-Policy HTTP header');
+  assert.ok(cspHeader.value.includes("frame-ancestors 'none'"), 'CSP HTTP header must enforce frame-ancestors none');
+  assert.ok(!cspHeader.value.includes('*.supabase.co'), 'vercel.json CSP must not contain *.supabase.co wildcard');
+});

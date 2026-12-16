@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://czqwrwxegpsdkrrlvwyg.supabase.co wss://czqwrwxegpsdkrrlvwyg.supabase.co https://*.supabase.co wss://*.supabase.co; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://czqwrwxegpsdkrrlvwyg.supabase.co wss://czqwrwxegpsdkrrlvwyg.supabase.co https://vlvuaiwtnkristxmitzw.supabase.co wss://vlvuaiwtnkristxmitzw.supabase.co; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#163e31">
@@ -11,14 +11,17 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./icon-192.png">
-<link rel="stylesheet" href="./style.css?v=34">
+<link rel="stylesheet" href="./style.css?v=37">
 <script src="./env-config.js" defer></script>
 <script src="./vendor/supabase.js" defer></script>
-<script src="./sync-core.js?v=33" defer></script>
+<script src="./sync-core.js?v=37" defer></script>
 <script src="./sync-engine.js?v=35" defer></script>
+<script src="./modules/editor-fields.js?v=37" defer></script>
+<script src="./modules/dashboard-widgets.js?v=37" defer></script>
+<script src="./modules/auth-gate.js?v=37" defer></script>
 <script src="./i18n.js?v=28" defer></script>
 <script src="./backup.js" defer></script>
-<script src="./app.js?v=34" defer></script>
+<script src="./app.js?v=37" defer></script>
 <script src="./cloud-device.js" defer></script>
 <script src="./cloud.js?v=19" defer></script>
 </head>
@@ -51,10 +54,10 @@
 <label><span class="field-label">الاسم الكامل <span class="req-star">*</span></span><input id="authGateName" type="text" maxlength="100" autocomplete="name" placeholder="مثلاً: مصطفى الجبالي" disabled></label>
 <div class="auth-row-2">
 <label><span class="field-label">اسم المتجر (اختياري)</span><input id="authGateStore" type="text" maxlength="100" autocomplete="organization" placeholder="مثلاً: متجر موجيتال" disabled></label>
-<label><span class="field-label">رقم الجوال / واتساب (اختياري)</span><input id="authGatePhone" type="tel" dir="ltr" inputmode="tel" maxlength="30" autocomplete="tel" placeholder="+962…" disabled></label>
+<label><span class="field-label">رقم الجوال / واتساب (اختياري)</span><input id="authGatePhone" type="tel" dir="ltr" inputmode="tel" maxlength="30" autocomplete="tel" spellcheck="false" placeholder="+962…" disabled></label>
 </div>
 </div>
-<label><span class="field-label">البريد الإلكتروني <span class="req-star">*</span></span><input id="authGateEmail" type="email" autocomplete="email" required placeholder="name@example.com" dir="ltr"></label>
+<label><span class="field-label">البريد الإلكتروني <span class="req-star">*</span></span><input id="authGateEmail" type="email" autocomplete="email" spellcheck="false" required placeholder="name@example.com" dir="ltr"></label>
 <label><span class="field-label">كلمة المرور <span class="req-star">*</span></span>
 <div class="password-wrap">
 <input id="authGatePassword" type="password" minlength="8" autocomplete="current-password" required placeholder="8 أحرف على الأقل" dir="ltr">
@@ -98,9 +101,9 @@
 <small id="cloudAutoStatus" aria-live="polite" hidden></small>
 <details class="data-menu"><summary>النسخ والإعدادات</summary>
 <div class="data-actions">
-<button id="backup" class="secondary">تنزيل نسخة مشفّرة</button>
-<button id="restore" class="secondary">استيراد نسخة</button>
-<button id="install" class="secondary" hidden>تثبيت التطبيق</button>
+<button type="button" id="backup" class="secondary">تنزيل نسخة مشفّرة</button>
+<button type="button" id="restore" class="secondary">استيراد نسخة</button>
+<button type="button" id="install" class="secondary" hidden>تثبيت التطبيق</button>
 <input id="file" type="file" accept=".json,application/json" hidden>
 </div>
 </details>
@@ -212,7 +215,7 @@
 <h2>إضافة أو تحديث مورد</h2>
 <div class="fields">
 <label>اسم المورّد<input id="supplierNameInput" name="supplier_name" maxlength="200" required></label>
-<label>رابط أو رقم جوال المورّد<input id="supplierContactInput" name="supplier_contact" type="text" dir="ltr" maxlength="1000" placeholder="https://… أو 0791234567"></label>
+<label>رابط أو رقم جوال المورّد<input id="supplierContactInput" name="supplier_contact" type="text" dir="ltr" spellcheck="false" maxlength="1000" placeholder="https://… أو 0791234567"></label>
 <label class="wide">ملاحظات<input id="supplierNotesInput" name="supplier_notes" maxlength="1000"></label>
 </div>
 <div class="actions"><button class="primary" type="submit">حفظ المورّد</button></div>
@@ -227,7 +230,7 @@
 <label>وصف المصروف<input id="expenseTitleInput" name="expense_title" maxlength="200" required placeholder="مثلاً إعلانات ممولة"></label>
 <label>التصنيف<select id="expenseCategoryInput" name="expense_category"><option value="ads">إعلانات وتسويق</option><option value="tools">أدوات واستضافة</option><option value="refund">استرجاعات</option><option value="general">مصروف عام</option></select></label>
 <label>المبلغ<input id="expenseAmountInput" name="expense_amount" type="number" min="0" step="any" inputmode="decimal" required></label>
-<label>العملة<input id="expenseCurrencyInput" name="expense_currency" maxlength="20" placeholder="USD" required></label>
+<label>العملة<input id="expenseCurrencyInput" name="expense_currency" maxlength="20" spellcheck="false" placeholder="USD" required></label>
 <label>تاريخ المصروف<input id="expenseDateInput" name="expense_date" type="date" required></label>
 <label>ملاحظات<input id="expenseNotesInput" name="expense_notes" maxlength="1000"></label>
 </div>
@@ -274,7 +277,7 @@
 <form id="cloudSignIn">
 <h2>دخول حساب موجيتال</h2>
 <div class="fields">
-<label>البريد الإلكتروني<input id="cloudEmail" type="email" autocomplete="username" required></label>
+<label>البريد الإلكتروني<input id="cloudEmail" type="email" autocomplete="username" spellcheck="false" required></label>
 <label>كلمة مرور الحساب<input id="cloudLoginPassword" type="password" autocomplete="current-password"><small>أول مرة؟ اتركها فارغة ليصلك رابط الدخول.</small></label>
 </div>
 <div class="actions"><button class="primary">متابعة</button></div>

@@ -510,12 +510,26 @@
     return { total, paid, due: Math.max(0, total - paid), entries: activePayments };
   }
 
+  // OWASP CSV Formula Injection defense: neutralize formula-leading characters in strings without corrupting numbers
+  function sanitizeCsvCell(val) {
+    if (val === null || val === undefined) return '""';
+    if (typeof val === 'number') {
+      return Number.isFinite(val) ? `"${String(val)}"` : '""';
+    }
+    let str = String(val);
+    if (/^[=+\-@\t\r]/.test(str)) {
+      str = "'" + str;
+    }
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+
   const api = {
     SYNC_ENTITIES,
     BACKOFF_SCHEDULE_MS,
     normalizePhoneKey,
     normalizeCurrency,
     toNumberOrNull,
+    sanitizeCsvCell,
     computeBackoffMs,
     deterministicUuid,
     isValidUuid,

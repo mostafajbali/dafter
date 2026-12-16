@@ -1580,3 +1580,11 @@ a.metric:hover {
 @media (prefers-reduced-motion: reduce) {
   .splash-spinner { animation: none; border-color: #d9eda9; }
 }
+
+/* === Phase 2: Mobile Touch & Scroll Containment === */
+button, .button, a, select, input, .filter-pill, .mobile-bottom-bar a {
+  touch-action: manipulation;
+}
+.auth-gate, .app-splash, dialog {
+  overscroll-behavior: contain;
+}

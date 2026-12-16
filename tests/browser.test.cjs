@@ -23,6 +23,7 @@ before(async () => {
       const file = pathname === '/' ? 'index.html' : pathname.slice(1);
       const type = mime[path.extname(file)];
       const isAllowedAsset = /^assets\/ibm-plex-sans-arabic-(?:400|500|600|700)-(?:arabic|latin)\.woff2$/.test(file) ||
+        /^modules\/[\w-]+\.js$/.test(file) ||
         ['assets/noto-sans-arabic.woff2', 'assets/dashboard-welcome.webp', 'vendor/supabase.js'].includes(file);
       if (!type || (!/^[\w.-]+$/.test(file) && !isAllowedAsset)) {
         response.writeHead(404).end();
@@ -591,11 +592,14 @@ test('dark mode toggle, mobile bottom bar, expense editing, and sync diagnostics
     // Desktop hides mobile bottom bar
     assert.equal(await page.locator('.mobile-bottom-bar').isVisible(), false);
 
-    // Dark mode toggles and persists across reload
+    // Dark mode toggles, updates meta theme-color, and persists across reload
+    assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'), '#163e31');
     await page.locator('#themeToggle').click();
     assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
+    assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'), '#091310');
     await page.reload();
     assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
+    assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'), '#091310');
 
     // Mobile viewport shows bottom navigation bar without horizontal overflow
     await page.setViewportSize({ width: 390, height: 844 });

@@ -237,157 +237,10 @@ function renderProfits(sales) {
   renderDashboardChart(metrics.periods.total, sales);
 }
 
-function svgEl(tag, attrs = {}) {
-  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
-  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
-  return node;
-}
-
 function renderDashboardChart(totalBucket, sales = []) {
-  const chartNode = byId('dashboardChart');
-  const rateNode = byId('heroCollectionRate');
-  let totalBooked = 0;
-  let totalCollected = 0;
-  for (const row of totalBucket.values()) {
-    totalBooked += row.sales || 0;
-    totalCollected += row.collected || 0;
-  }
-  if (rateNode) {
-    rateNode.textContent = totalBooked > 0 ? `${Math.min(100, Math.round((totalCollected / totalBooked) * 100))}%` : '—';
-  }
-  if (!chartNode) return;
-
-  // Build SVG Donut chart for Subscription Health (Active / Expiring Soon / Expired)
-  const renewed = new Set(sales.map(r => r.renewedFrom).filter(Boolean));
-  let healthyCount = 0;
-  let soonCount = 0;
-  let expiredCount = 0;
-  for (const r of sales) {
-    if (renewed.has(r.id)) continue;
-    const tm = timeline(r);
-    if (!tm) continue;
-    if (tm.ended) expiredCount++;
-    else if (tm.started && tm.remaining <= 3) soonCount++;
-    else if (tm.started) healthyCount++;
-  }
-  const donutTotal = healthyCount + soonCount + expiredCount;
-  const bentoWrap = element('div', '', 'bento-charts-grid');
-
-  if (donutTotal > 0) {
-    const donutCard = element('div', '', 'bento-chart-card donut-card');
-    donutCard.append(element('div', t('صحة الاشتراكات'), 'chart-group-title'));
-    const donutLayout = element('div', '', 'donut-layout');
-    const svg = svgEl('svg', { viewBox: '0 0 120 120', class: 'svg-donut', role: 'img', 'aria-label': t('توزيع حالات الاشتراكات') });
-    const radius = 44;
-    const circumference = 2 * Math.PI * radius;
-    svg.append(svgEl('circle', { cx: 60, cy: 60, r: radius, fill: 'none', stroke: 'var(--line)', 'stroke-width': 14 }));
-    const segments = [
-      { count: healthyCount, color: '#16a34a', label: t('نشطة سليمة') },
-      { count: soonCount, color: '#f59e0b', label: t('تنتهي خلال ٣ أيام') },
-      { count: expiredCount, color: '#dc2626', label: t('منتهية') }
-    ];
-    let offset = 0;
-    for (const seg of segments) {
-      if (!seg.count) continue;
-      const len = (seg.count / donutTotal) * circumference;
-      svg.append(svgEl('circle', {
-        cx: 60, cy: 60, r: radius, fill: 'none',
-        stroke: seg.color, 'stroke-width': 14,
-        'stroke-dasharray': `${len} ${circumference - len}`,
-        'stroke-dashoffset': -offset,
-        transform: 'rotate(-90 60 60)'
-      }));
-      offset += len;
-    }
-    const centerNum = svgEl('text', { x: 60, y: 58, 'text-anchor': 'middle', class: 'donut-center-num' });
-    centerNum.textContent = format.format(donutTotal);
-    const centerLbl = svgEl('text', { x: 60, y: 74, 'text-anchor': 'middle', class: 'donut-center-lbl' });
-    centerLbl.textContent = t('اشتراك');
-    svg.append(centerNum, centerLbl);
-
-    const legend = element('ul', '', 'donut-legend');
-    for (const seg of segments) {
-      const li = element('li', '');
-      const dot = element('span', '', 'legend-dot');
-      dot.style.background = seg.color;
-      li.append(dot, element('span', seg.label), element('strong', format.format(seg.count)));
-      legend.append(li);
-    }
-    donutLayout.append(svg, legend);
-    donutCard.append(donutLayout);
-    bentoWrap.append(donutCard);
-  }
-
-  const groups = [];
-  for (const currency of Array.from(totalBucket.keys()).sort()) {
-    const row = totalBucket.get(currency);
-    if (!row || (row.sales === 0 && row.cost === 0 && row.expenses === 0)) continue;
-    const maxVal = Math.max(1, row.sales, row.cost, row.collected, row.receivables, Math.abs(row.expectedProfit), Math.abs(row.realizedProfit), Math.abs(row.netProfit));
-    const group = element('div', '', 'bento-chart-card chart-group');
-    group.append(element('div', `${t('الأداء المالي')} · ${currency || t('بدون عملة')}`, 'chart-group-title'));
-
-    // Professional SVG Vertical Column Chart
-    const colItems = [
-      { label: t('المبيعات'), val: row.sales, color: '#163e31' },
-      { label: t('المقبوض'), val: row.collected, color: '#16a34a' },
-      { label: t('التكلفة'), val: row.cost, color: '#b45309' },
-      { label: t('المتبقي'), val: row.receivables, color: '#f59e0b' },
-      { label: t('ربح متوقع'), val: Math.max(0, row.expectedProfit), color: '#0f766e' },
-      { label: t('ربح محقق'), val: Math.max(0, row.realizedProfit), color: '#22c55e' }
-    ];
-    const colSvg = svgEl('svg', { viewBox: '0 0 360 150', class: 'svg-columns', role: 'img', 'aria-label': currency || 'Financial chart' });
-    for (let g = 0; g <= 3; g++) {
-      const y = 18 + g * 32;
-      colSvg.append(svgEl('line', { x1: 8, x2: 352, y1: y, y2: y, stroke: 'var(--line)', 'stroke-dasharray': '3 3', 'stroke-width': 1 }));
-    }
-    const barW = 34;
-    const step = 56;
-    colItems.forEach((item, idx) => {
-      const x = 18 + idx * step;
-      const h = item.val === 0 ? 3 : Math.max(6, Math.round((item.val / maxVal) * 96));
-      const y = 114 - h;
-      const rect = svgEl('rect', { x, y, width: barW, height: h, rx: 7, fill: item.color });
-      const titleNode = svgEl('title');
-      titleNode.textContent = `${item.label}: ${format.format(item.val)} ${currency}`;
-      rect.append(titleNode);
-      colSvg.append(rect);
-      const valTxt = svgEl('text', { x: x + barW / 2, y: y - 5, 'text-anchor': 'middle', class: 'svg-col-val' });
-      valTxt.textContent = format.format(Math.round(item.val * 10) / 10);
-      const lblTxt = svgEl('text', { x: x + barW / 2, y: 136, 'text-anchor': 'middle', class: 'svg-col-lbl' });
-      lblTxt.textContent = item.label;
-      colSvg.append(valTxt, lblTxt);
-    });
-    group.append(colSvg);
-
-    const bars = element('div', '', 'chart-bars');
-    const items = [
-      [t('المبيعات'), row.sales, ''],
-      [t('المقبوض'), row.collected, 'collected'],
-      [t('تكلفة الشراء'), row.cost, 'cost'],
-      [t('المتبقي'), row.receivables, 'receivables'],
-      [t('الربح المتوقع'), row.expectedProfit, row.expectedProfit < 0 ? 'negative' : 'profit'],
-      [t('الربح المحقق'), row.realizedProfit, row.realizedProfit < 0 ? 'negative' : 'profit'],
-      [t('صافي الربح'), row.netProfit, row.netProfit < 0 ? 'negative' : 'profit']
-    ];
-    for (const [label, val, cls] of items) {
-      const barRow = element('div', '', 'chart-bar-row');
-      const track = element('div', '', 'chart-bar-track');
-      const fill = element('div', '', 'chart-bar-fill' + (cls ? ' ' + cls : ''));
-      const pct = Math.min(100, Math.round((Math.abs(val) / maxVal) * 100));
-      fill.style.width = (val === 0 ? 0 : Math.max(4, pct)) + '%';
-      track.append(fill);
-      barRow.append(element('span', label), track, element('strong', format.format(Math.abs(val) < 0.000000005 ? 0 : val)));
-      bars.append(barRow);
-    }
-    group.append(bars);
-    groups.push(group);
-  }
-  if (!groups.length && !donutTotal) {
-    renderRows(chartNode, [], t('أضف مبيعات لعرض الرسم البياني المالي.'));
-    return;
-  }
-  for (const g of groups) bentoWrap.append(g);
-  chartNode.replaceChildren(bentoWrap);
+  window.DafterDashboardWidgets?.renderDashboardChart(totalBucket, sales, {
+    byId, element, renderRows, timeline, format, t
+  });
 }
 
 function supplierLink(value) {
@@ -955,54 +808,9 @@ function restoreCustomUnit(record) {
 }
 
 function updateFields() {
-  const sale = fields.type.value === 'sale';
-  const calendar = fields.term.value === 'calendar';
-  const stock = fields.type.value === 'stock';
-  const subscription = sale || stock;
-  const custom = subscription && fields.plan.value === 'custom';
-  byId('saleFields').hidden = !subscription;
-  byId('identityFields').hidden = !subscription;
-  byId('customerPhoneField').hidden = !sale;
-  byId('saleDateField').hidden = !sale;
-  byId('paymentFields').hidden = !sale;
-  byId('salePriceField').hidden = !sale;
-  byId('timeField').hidden = !subscription;
-  byId('taskFields').hidden = subscription;
-  for (const field of form.querySelectorAll('#saleFields input, #saleFields select, #saleFields textarea, #identityFields input, #identityFields select')) {
-    field.disabled = !subscription || (!sale && field.closest('#customerPhoneField, #saleDateField, #salePriceField, #paymentFields'));
-  }
-  fields.time.disabled = !subscription;
-  fields.whatsapp.required = sale;
-  fields.saleDate.required = sale;
-  fields.title.required = !subscription;
-  fields.state.disabled = subscription;
-  byId('customPlanField').hidden = !custom;
-  fields.customPlan.disabled = !custom;
-  fields.customPlan.required = custom;
-  byId('durationFields').hidden = calendar;
-  byId('endDateField').hidden = !calendar;
-  fields.duration.disabled = !subscription || calendar;
-  fields.duration.required = subscription && !calendar;
-  fields.unit.disabled = !subscription || calendar;
-  const customUnit = subscription && !calendar && fields.unit.value === 'custom';
-  byId('customUnitFields').hidden = !customUnit;
-  fields.unitName.disabled = fields.unitDays.disabled = !customUnit;
-  fields.unitName.required = fields.unitDays.required = customUnit;
-  fields.endDate.disabled = !subscription || !calendar;
-  fields.endDate.required = subscription && calendar;
-  fields.endDate.min = fields.date.value;
-  byId('titleLabel').textContent = subscription ? t('اسم الخدمة (اختياري)') : t('عنوان المهمة');
-  byId('dateLabel').textContent = subscription ? t('تاريخ التفعيل') : t('تاريخ المهمة');
-  const end = subscription && endDate({
-    date: fields.date.value, endDate: calendar ? fields.endDate.value : '',
-    ...durationFromForm()
+  window.DafterEditorFields?.updateEditorFields({
+    byId, form, fields, t, endDate, durationFromForm, profit, payment, money
   });
-  byId('expiryPreview').textContent = end && end > fields.date.value ? t('ينتهي في {date}', { date: end }) : '';
-  byId('pricingTitle').textContent = stock ? t('تكلفة الشراء') : t('البيع والدفعات');
-  const margin = profit({ salePrice: fields.salePrice.value, wholesale: fields.wholesale.value });
-  byId('profitPreview').textContent = money(margin, fields.currency.value.trim()) || '—';
-  const amounts = payment({ amount: fields.amount.value, salePrice: fields.salePrice.value, paid: fields.paid.value });
-  byId('duePreview').textContent = amounts ? money(amounts.due, fields.currency.value.trim()) : '—';
 }
 
 function openEditor(record, type, groupKey, renewal) {
@@ -1307,11 +1115,16 @@ byId('backupForm').onsubmit = async event => {
     byId('backupCancel').disabled = false;
   }
 };
+const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
 byId('restore').onclick = () => byId('file').click();
 byId('file').onchange = async event => {
   const file = event.target.files[0];
   event.target.value = '';
   if (!file) return;
+  if (file.size > MAX_IMPORT_BYTES) {
+    byId('status').textContent = t('حجم ملف النسخة يتجاوز الحد الأقصى المسموح (10 ميجابايت).');
+    return;
+  }
   try {
     const backup = JSON.parse(await file.text());
     if (backup.version === 2) openBackupDialog(backup);
@@ -1606,77 +1419,10 @@ async function openConflictDialog() {
 if (byId('openConflictsBtn')) byId('openConflictsBtn').onclick = openConflictDialog;
 if (byId('conflictClose')) byId('conflictClose').onclick = () => byId('conflictDialog').close();
 
-// === In-App Deduplicated Expiry Alerts (3-day & Due-Today) with Mark-as-Read ===
-const READ_ALERTS_KEY = 'dafter-read-alerts-v1';
-function getReadAlertsSet() {
-  try { return new Set(JSON.parse(localStorage.getItem(READ_ALERTS_KEY) || '[]')); }
-  catch { return new Set(); }
-}
-function saveReadAlertsSet(set) {
-  try { localStorage.setItem(READ_ALERTS_KEY, JSON.stringify(Array.from(set).slice(-500))); } catch { /* Ignore */ }
-}
-
 function renderAlertsCenter(sales = []) {
-  const listNode = byId('alertsList');
-  const badgeNode = byId('alertsUnreadBadge');
-  const markAllBtn = byId('markAllAlertsRead');
-  if (!listNode) return;
-  const readSet = getReadAlertsSet();
-  const today = localDateTime().slice(0, 10);
-  const renewed = new Set(sales.map(r => r.renewedFrom).filter(Boolean));
-  const alerts = [];
-  const seenKeys = new Set();
-
-  for (const record of sales) {
-    if (renewed.has(record.id)) continue;
-    const time = timeline(record);
-    const finish = endDate(record);
-    if (!time || !finish) continue;
-    let alertType = null;
-    if (finish === today) alertType = 'due-today';
-    else if (time.started && !time.ended && time.remaining <= 3) alertType = 'due-soon';
-    if (!alertType) continue;
-    const dedupKey = `${record.id}:${finish}:${alertType}`;
-    if (seenKeys.has(dedupKey)) continue;
-    seenKeys.add(dedupKey);
-    alerts.push({ key: dedupKey, record, finish, alertType, read: readSet.has(dedupKey) });
-  }
-
-  const unreadCount = alerts.filter(a => !a.read).length;
-  if (badgeNode) badgeNode.textContent = unreadCount ? format.format(unreadCount) : '';
-  if (markAllBtn) {
-    markAllBtn.hidden = unreadCount === 0;
-    markAllBtn.onclick = () => {
-      const next = getReadAlertsSet();
-      for (const a of alerts) next.add(a.key);
-      saveReadAlertsSet(next);
-      renderAlertsCenter(sales);
-    };
-  }
-
-  const rows = alerts.map(a => {
-    const row = element('article', '', `alert-row ${a.alertType}${a.read ? '' : ' unread'}`);
-    const copy = element('span', '');
-    const title = a.alertType === 'due-today'
-      ? `${customerLabel(a.record)} — ${planLabel(a.record)} (${t('ينتهي اليوم')})`
-      : `${customerLabel(a.record)} — ${planLabel(a.record)} (${t('ينتهي خلال ٣ أيام')}: ${a.finish})`;
-    copy.append(element('strong', title));
-    const actions = element('div', '', 'actions');
-    actions.append(link(t('عرض'), '#customer/' + encodeURIComponent(customerKey(a.record)), 'button secondary'));
-    if (!a.read) {
-      const readBtn = element('button', t('تمييز كمقروء'), 'secondary');
-      readBtn.onclick = () => {
-        const next = getReadAlertsSet();
-        next.add(a.key);
-        saveReadAlertsSet(next);
-        renderAlertsCenter(sales);
-      };
-      actions.append(readBtn);
-    }
-    row.append(copy, actions);
-    return row;
+  window.DafterDashboardWidgets?.renderAlertsCenter(sales, {
+    byId, element, link, renderRows, localDateTime, timeline, endDate, customerLabel, customerKey, planLabel, format, t
   });
-  renderRows(listNode, rows, t('لا توجد تنبيهات اشتراكات حالياً.'));
 }
 
 // === Safe Synthetic Demo Data Loader (Localhost / LAN / Staging ONLY — never shown in Production) ===
@@ -1779,7 +1525,9 @@ if (byId('exportReportCsv')) {
     const from = byId('reportFrom').value;
     const to = byId('reportTo').value;
     const sales = records.filter(r => r.type === 'sale' && (!from || salesDate(r) >= from) && (!to || salesDate(r) <= to));
-    const esc = val => `"${String(val ?? '').replace(/"/g, '""')}"`;
+    const esc = val => window.DafterCore?.sanitizeCsvCell
+      ? window.DafterCore.sanitizeCsvCell(val)
+      : `"${String(val ?? '').replace(/"/g, '""')}"`;
     const header = ['التاريخ', 'العميل', 'واتساب', 'الخدمة', 'المورد', 'العملة', 'التكلفة', 'سعر البيع', 'المقبوض', 'المتبقي', 'الربح المتوقع', 'الربح المحقق'];
     const lines = [header.map(esc).join(',')];
     for (const r of sales) {
@@ -1916,6 +1664,8 @@ const THEME_KEY = 'dafter-theme';
 function applyTheme(mode) {
   const isDark = mode === 'dark';
   document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) themeMeta.setAttribute('content', isDark ? '#091310' : '#163e31');
   const btn = byId('themeToggle');
   if (btn) {
     btn.textContent = isDark ? '☀️' : '🌙';
@@ -2002,274 +1752,20 @@ window.addEventListener('dafter-sync-status', e => renderSyncDiagnostics(e.detai
 window.addEventListener('dafter-records-ready', () => { syncMobileBottomBar(); renderSyncDiagnostics(); });
 syncMobileBottomBar();
 
-// === Full-Screen SaaS Auth Gate (Auto-Sync on Login, Rich Sign Up, Password Reset & Arabic Errors) ===
-(function initAuthGate() {
-  const gate = byId('authGate');
-  const formEl = byId('authGateForm');
-  const tabIn = byId('authTabSignIn');
-  const tabUp = byId('authTabSignUp');
-  const signUpFields = byId('authSignUpFields');
-  const nameInput = byId('authGateName');
-  const storeInput = byId('authGateStore');
-  const phoneInput = byId('authGatePhone');
-  const emailInput = byId('authGateEmail');
-  const passInput = byId('authGatePassword');
-  const confirmWrap = byId('authConfirmWrap');
-  const confirmInput = byId('authGateConfirm');
-  const togglePassBtn = byId('authTogglePassword');
-  const strengthWrap = byId('authPasswordStrength');
-  const strengthFill = byId('authStrengthFill');
-  const strengthLabel = byId('authStrengthLabel');
-  const signInHelpers = byId('authSignInHelpers');
-  const forgotBtn = byId('authForgotBtn');
-  const msgEl = byId('authGateMessage');
-  const submitBtn = byId('authGateSubmit');
-  const signOutBtn = byId('topSignOutBtn');
-  const userBadge = byId('topUserBadge');
-  if (!gate || !formEl) return;
-
-  let mode = 'signin';
-  const requireAuthGate = Boolean(window.DAFTER_ENV?.isStaging);
-
-  function translateAuthError(rawMsg) {
-    const m = String(rawMsg || '').toLowerCase();
-    if (m.includes('invalid login credentials')) return 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';
-    if (m.includes('user already registered') || m.includes('already been registered')) return 'هذا البريد الإلكتروني مسجّل مسبقاً. انتقل إلى «تسجيل الدخول».';
-    if (m.includes('email not confirmed')) return 'لم يتم تأكيد البريد الإلكتروني بعد. افحص بريدك الإلكتروني لتفعيل الحساب.';
-    if (m.includes('password should be at least') || m.includes('weak password')) return 'كلمة المرور يجب أن تكون 8 أحرف على الأقل.';
-    if (m.includes('invalid email') || m.includes('unable to validate email')) return 'يرجى إدخال بريد إلكتروني صحيح.';
-    if (m.includes('rate limit') || m.includes('too many requests')) return 'محاولات كثيرة متتالية. انتظر دقيقة ثم أعد المحاولة.';
-    return rawMsg || 'تعذّر إتمام العملية. تحقق من البيانات وحاول مجدداً.';
+// === Full-Screen SaaS Auth Gate (delegated to modules/auth-gate.js) ===
+window.DafterAuthGate?.initAuthGate({
+  byId,
+  t,
+  onSignedIn: async () => {
+    await projectRelationalToRecords();
+    await loadRelationalCaches();
+    render();
+  },
+  onSignedOut: async () => {
+    records = [];
+    suppliersData = [];
+    expensesData = [];
+    paymentsData = [];
+    render();
   }
-
-  function updatePasswordStrength() {
-    if (mode !== 'signup' || !strengthWrap) return;
-    const val = passInput.value || '';
-    if (!val) {
-      strengthFill.style.width = '0%';
-      strengthLabel.textContent = '';
-      return;
-    }
-    let score = 0;
-    if (val.length >= 8) score++;
-    if (/[A-Z]/.test(val) && /[a-z]/.test(val)) score++;
-    if (/\d/.test(val)) score++;
-    if (/[^A-Za-z0-9]/.test(val)) score++;
-    const levels = [
-      { pct: '25%', color: '#dc2626', text: 'كلمة مرور ضعيفة (استخدم 8 أحرف على الأقل)' },
-      { pct: '50%', color: '#f59e0b', text: 'كلمة مرور متوسطة (أضف أرقاماً أو أحرفاً كبيرة)' },
-      { pct: '75%', color: '#0f766e', text: 'كلمة مرور جيدة' },
-      { pct: '100%', color: '#16a34a', text: 'كلمة مرور قوية' }
-    ];
-    const lvl = levels[Math.max(0, Math.min(score - 1, 3))];
-    strengthFill.style.width = lvl.pct;
-    strengthFill.style.background = lvl.color;
-    strengthLabel.textContent = lvl.text;
-  }
-
-  function setMode(nextMode) {
-    mode = nextMode;
-    const isUp = mode === 'signup';
-    tabIn.classList.toggle('active', !isUp);
-    tabUp.classList.toggle('active', isUp);
-    tabIn.setAttribute('aria-selected', String(!isUp));
-    tabUp.setAttribute('aria-selected', String(isUp));
-    if (signUpFields) signUpFields.hidden = !isUp;
-    if (confirmWrap) confirmWrap.hidden = !isUp;
-    if (strengthWrap) strengthWrap.hidden = !isUp;
-    if (signInHelpers) signInHelpers.hidden = isUp;
-    for (const el of [nameInput, storeInput, phoneInput, confirmInput]) {
-      if (el) el.disabled = !isUp;
-    }
-    if (nameInput) nameInput.required = isUp;
-    if (confirmInput) confirmInput.required = isUp;
-    passInput.autocomplete = isUp ? 'new-password' : 'current-password';
-    submitBtn.textContent = isUp ? 'إنشاء حسابي الآن' : 'دخول إلى حسابي';
-    msgEl.textContent = '';
-    msgEl.classList.remove('success');
-    updatePasswordStrength();
-  }
-
-  tabIn.onclick = () => setMode('signin');
-  tabUp.onclick = () => setMode('signup');
-  passInput.addEventListener('input', updatePasswordStrength);
-
-  if (togglePassBtn) {
-    togglePassBtn.onclick = () => {
-      const showing = passInput.type === 'text';
-      passInput.type = showing ? 'password' : 'text';
-      if (confirmInput) confirmInput.type = showing ? 'password' : 'text';
-      togglePassBtn.textContent = showing ? '👁️' : '🙈';
-    };
-  }
-
-  if (forgotBtn) {
-    forgotBtn.onclick = async () => {
-      const email = emailInput.value.trim();
-      msgEl.classList.remove('success');
-      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        msgEl.textContent = 'اكتب بريدك الإلكتروني أولاً ثم اضغط «نسيت كلمة المرور؟».';
-        emailInput.focus();
-        return;
-      }
-      forgotBtn.disabled = true;
-      try {
-        await window.DafterSync.resetPassword(email);
-        msgEl.classList.add('success');
-        msgEl.textContent = 'تم إرسال رابط إعادة تعيين كلمة المرور إلى بريدك الإلكتروني.';
-      } catch (err) {
-        msgEl.textContent = translateAuthError(err?.message);
-      } finally {
-        forgotBtn.disabled = false;
-      }
-    };
-  }
-
-  function applyAuthUser(user) {
-    const welcomeP = document.querySelector('.welcome-copy p');
-    const legacyCloudSignIn = byId('cloudSignIn');
-    if (user) {
-      gate.hidden = true;
-      if (byId('appSplash')) byId('appSplash').hidden = true;
-      if (legacyCloudSignIn) legacyCloudSignIn.hidden = true;
-      const meta = user.user_metadata || {};
-      const displayName = meta.full_name || user.email?.split('@')[0] || '';
-      const storeName = meta.store_name || '';
-      if (userBadge) {
-        userBadge.hidden = false;
-        userBadge.textContent = displayName;
-        userBadge.title = [displayName, storeName, user.email].filter(Boolean).join(' · ');
-      }
-      if (welcomeP && displayName) {
-        welcomeP.textContent = storeName
-          ? `مرحباً بعودتك، ${displayName} — ${storeName}`
-          : `مرحباً بعودتك، ${displayName}`;
-      }
-      if (signOutBtn) {
-        signOutBtn.hidden = false;
-        signOutBtn.title = user.email || '';
-      }
-    } else {
-      if (userBadge) userBadge.hidden = true;
-      if (signOutBtn) signOutBtn.hidden = true;
-      if (legacyCloudSignIn) legacyCloudSignIn.hidden = false;
-      if (welcomeP) welcomeP.textContent = t('مرحباً بعودتك');
-      if (byId('appSplash')) byId('appSplash').hidden = true;
-      if (requireAuthGate) gate.hidden = false;
-    }
-  }
-
-  formEl.onsubmit = async event => {
-    event.preventDefault();
-    if (!window.DafterSync) return;
-    const email = emailInput.value.trim();
-    const password = passInput.value;
-    msgEl.textContent = '';
-    msgEl.classList.remove('success');
-
-    if (mode === 'signup') {
-      const fullName = nameInput?.value.trim() || '';
-      if (fullName.length < 2) {
-        msgEl.textContent = 'يرجى إدخال اسمك الكامل (حرفين على الأقل).';
-        nameInput?.focus();
-        return;
-      }
-      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        msgEl.textContent = 'يرجى إدخال بريد إلكتروني صحيح.';
-        emailInput.focus();
-        return;
-      }
-      if (password.length < 8) {
-        msgEl.textContent = 'كلمة المرور يجب أن تكون 8 أحرف على الأقل.';
-        passInput.focus();
-        return;
-      }
-      if (confirmInput && confirmInput.value !== password) {
-        msgEl.textContent = 'كلمتا المرور غير متطابقتين.';
-        confirmInput.focus();
-        return;
-      }
-    } else {
-      if (!email || !password) {
-        msgEl.textContent = 'يرجى إدخال البريد الإلكتروني وكلمة المرور.';
-        return;
-      }
-    }
-
-    submitBtn.disabled = true;
-    try {
-      if (mode === 'signup') {
-        const res = await window.DafterSync.signUpWithEmail(email, password, {
-          full_name: nameInput?.value.trim() || '',
-          store_name: storeInput?.value.trim() || '',
-          phone: phoneInput?.value.trim() || ''
-        });
-        if (res.needsConfirmation) {
-          msgEl.classList.add('success');
-          msgEl.textContent = 'تم إنشاء حسابك بنجاح! افحص بريدك الإلكتروني لتأكيد الحساب ثم سجّل الدخول.';
-          setMode('signin');
-        } else {
-          applyAuthUser(res.user);
-          await projectRelationalToRecords();
-          await loadRelationalCaches();
-          render();
-          byId('status').textContent = 'مرحباً بك! تم إنشاء حسابك وحفظ ملفك الشخصي وتفعيل المزامنة التلقائية.';
-        }
-      } else {
-        const res = await window.DafterSync.signInWithEmail(email, password);
-        applyAuthUser(res.user);
-        await projectRelationalToRecords();
-        await loadRelationalCaches();
-        render();
-        byId('status').textContent = 'تم تسجيل الدخول وجلب جميع بياناتك تلقائياً.';
-      }
-    } catch (err) {
-      msgEl.textContent = translateAuthError(err?.message);
-    } finally {
-      submitBtn.disabled = false;
-    }
-  };
-
-  if (signOutBtn) {
-    signOutBtn.onclick = async () => {
-      if (!window.DafterSync) return;
-      await window.DafterSync.signOutAndClearLocal();
-      records = [];
-      suppliersData = [];
-      expensesData = [];
-      paymentsData = [];
-      render();
-      applyAuthUser(null);
-      byId('status').textContent = 'تم تسجيل الخروج بنجاح.';
-    };
-  }
-
-  window.addEventListener('dafter-auth-changed', async ev => {
-    const user = ev.detail?.user || null;
-    applyAuthUser(user);
-    if (user) {
-      await projectRelationalToRecords();
-      await loadRelationalCaches();
-      render();
-    }
-  });
-
-  if (requireAuthGate && window.DafterSync) {
-    const splash = byId('appSplash');
-    if (splash) splash.hidden = false;
-    gate.hidden = true;
-    window.addEventListener('dafter-records-ready', async () => {
-      try {
-        const user = await window.DafterSync.restoreAuthSession();
-        applyAuthUser(user);
-        if (user) {
-          await projectRelationalToRecords();
-          await loadRelationalCaches();
-          render();
-        }
-      } finally {
-        if (splash) splash.hidden = true;
-      }
-    });
-  }
-})();
+});
