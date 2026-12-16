@@ -254,3 +254,90 @@ test('Phase 1 security: CSV formula injection neutralized, CSP tightened without
   assert.ok(cspHeader.value.includes("frame-ancestors 'none'"), 'CSP HTTP header must enforce frame-ancestors none');
   assert.ok(!cspHeader.value.includes('*.supabase.co'), 'vercel.json CSP must not contain *.supabase.co wildcard');
 });
+
+test('auth-gate preserves email confirmation success message after switching to sign-in mode', async () => {
+  const vm = require('node:vm');
+  const code = fs.readFileSync(path.join(REPO, 'modules', 'auth-gate.js'), 'utf8');
+
+  const makeEl = (id = '') => {
+    const classes = new Set();
+    const attrs = new Map();
+    return {
+      id,
+      value: '',
+      textContent: '',
+      hidden: false,
+      disabled: false,
+      required: false,
+      type: 'text',
+      autocomplete: '',
+      style: {},
+      classList: {
+        add: c => classes.add(c),
+        remove: c => classes.delete(c),
+        toggle: (c, force) => (force === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : (force ? classes.add(c) : classes.delete(c))),
+        contains: c => classes.has(c)
+      },
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: k => attrs.get(k),
+      addEventListener: () => {},
+      querySelectorAll: () => [],
+      focus: () => {}
+    };
+  };
+
+  const els = new Map();
+  for (const id of [
+    'authGate', 'authGateForm', 'authTabSignIn', 'authTabSignUp', 'authSignUpFields',
+    'authGateName', 'authGateStore', 'authGatePhone', 'authGateEmail', 'authGatePassword',
+    'authConfirmWrap', 'authGateConfirm', 'authTogglePassword', 'authPasswordStrength',
+    'authStrengthFill', 'authStrengthLabel', 'authSignInHelpers', 'authForgotBtn',
+    'authGateMessage', 'authGateSubmit', 'topSignOutBtn', 'topUserBadge', 'status'
+  ]) {
+    els.set(id, makeEl(id));
+  }
+
+  const sandbox = {
+    DAFTER_ENV: { isStaging: true },
+    DafterSync: {
+      signUpWithEmail: async () => ({ needsConfirmation: true, user: { id: 'qa-user-1' } }),
+      getUser: async () => null
+    },
+    document: {
+      querySelector: () => makeEl('appShell'),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      contains: () => false
+    },
+    setTimeout,
+    addEventListener: () => {},
+    HTMLElement: function HTMLElement() {}
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+
+  vm.runInNewContext(code, sandbox);
+  assert.ok(sandbox.DafterAuthGate?.initAuthGate, 'DafterAuthGate module must register');
+
+  sandbox.DafterAuthGate.initAuthGate({
+    byId: id => els.get(id) || null,
+    t: s => s,
+    onSignedIn: async () => {},
+    onSignedOut: async () => {}
+  });
+
+  // Switch to signup mode and fill valid fields
+  els.get('authTabSignUp').onclick();
+  els.get('authGateName').value = 'QA Staging User';
+  els.get('authGateEmail').value = 'qa.confirm@example.com';
+  els.get('authGatePassword').value = 'StrongPass!123';
+  els.get('authGateConfirm').value = 'StrongPass!123';
+
+  await els.get('authGateForm').onsubmit({ preventDefault: () => {} });
+
+  const msgEl = els.get('authGateMessage');
+  assert.equal(els.get('authTabSignIn').classList.contains('active'), true, 'must switch back to sign-in tab');
+  assert.equal(els.get('authSignUpFields').hidden, true, 'must hide sign-up fields');
+  assert.equal(msgEl.classList.contains('success'), true, 'confirmation message must keep .success class');
+  assert.ok(msgEl.textContent.includes('تأكيد الحساب'), 'confirmation message must remain visible and not be cleared by setMode(signin)');
+});

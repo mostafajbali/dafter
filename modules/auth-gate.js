@@ -253,9 +253,9 @@
             phone: phoneInput?.value.trim() || ''
           });
           if (res.needsConfirmation) {
+            setMode('signin');
             msgEl.classList.add('success');
             msgEl.textContent = 'تم إنشاء حسابك بنجاح! افحص بريدك الإلكتروني لتأكيد الحساب ثم سجّل الدخول.';
-            setMode('signin');
           } else {
             applyAuthUser(res.user);
             await onSignedIn(res.user);
