@@ -273,14 +273,13 @@
               baseSnapshot: row,
               baseVersion: Number(row.version) || 1
             });
-            await idbPut('sync_meta', { key: 'cursor:' + entity, value: row.updated_at });
+            // Do NOT advance cursor:<entity> from unordered Realtime events; only deltaPullAll advances cursors contiguously
             window.dispatchEvent(new CustomEvent('dafter-entity-changed', { detail: { entity, record: mergedResult.merged, remote: true } }));
             await refreshCountsAndStatus();
             scheduleFlush(250);
             return;
           }
           await idbPut(entity, row);
-          await idbPut('sync_meta', { key: 'cursor:' + entity, value: row.updated_at });
           window.dispatchEvent(new CustomEvent('dafter-entity-changed', { detail: { entity, record: row, remote: true } }));
           await refreshCountsAndStatus();
         }
@@ -288,7 +287,7 @@
     }
     channel.subscribe(status => {
       if (status === 'SUBSCRIBED') {
-        refreshCountsAndStatus().catch(() => {});
+        refreshCountsAndStatus().then(() => deltaPullAll()).catch(() => {});
       }
     });
     realtimeChannel = channel;
@@ -444,21 +443,23 @@
     return flushPromise;
   }
 
-  async function deltaPullAll() {
+  async function deltaPullAll({ full = false } = {}) {
     if (!supabaseClient || !navigator.onLine) return;
     emitStatus({ state: 'syncing' });
     let changedAny = false;
     const pageSize = 500;
 
     await Promise.all(RELATIONAL_STORES.map(async entity => {
-      const cursorEntry = await idbGet('sync_meta', 'cursor:' + entity);
-      let cursor = cursorEntry?.value || '';
-      let safeCursor = cursor;
+      const cursorEntry = full ? null : await idbGet('sync_meta', 'cursor:' + entity);
+      const savedCursor = cursorEntry?.value || '';
+      const parsedMs = savedCursor ? Date.parse(savedCursor) : NaN;
+      let cursor = Number.isFinite(parsedMs) ? new Date(Math.max(0, parsedMs - 5000)).toISOString() : '';
+      let safeCursor = savedCursor;
       let hitSkipped = false;
 
       for (let page = 0; page < 20; page++) {
         let query = supabaseClient.from(entity).select('*').order('updated_at', { ascending: true }).limit(pageSize);
-        if (cursor) query = page === 0 ? query.gt('updated_at', cursor) : query.gte('updated_at', cursor);
+        if (cursor) query = query.gte('updated_at', cursor);
         const { data, error } = await query;
         if (error || !Array.isArray(data) || data.length === 0) break;
 
@@ -553,7 +554,7 @@
     }
     await idbPut('sync_meta', { key: 'activeUserId', value: session.user.id });
     subscribeRealtime();
-    const syncWork = () => flushOutbox().then(() => deltaPullAll()).catch(() => {});
+    const syncWork = () => flushOutbox().then(() => deltaPullAll({ full: true })).catch(() => {});
     if (backgroundSync && !switchedUser) {
       // Unblock UI immediately using local IndexedDB cache; sync silently in background
       syncWork();

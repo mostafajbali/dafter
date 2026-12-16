@@ -341,3 +341,17 @@ test('auth-gate preserves email confirmation success message after switching to 
   assert.equal(msgEl.classList.contains('success'), true, 'confirmation message must keep .success class');
   assert.ok(msgEl.textContent.includes('تأكيد الحساب'), 'confirmation message must remain visible and not be cleared by setMode(signin)');
 });
+
+test('sync-engine never advances cursor from unordered Realtime events and reconciles on reload/reconnect', () => {
+  const syncEngine = fs.readFileSync(path.join(REPO, 'sync-engine.js'), 'utf8');
+  const rtStart = syncEngine.indexOf('function subscribeRealtime()');
+  const rtEnd = syncEngine.indexOf('async function pushSingleOp(');
+  assert.ok(rtStart > -1 && rtEnd > rtStart, 'subscribeRealtime block must exist');
+  const rtBlock = syncEngine.slice(rtStart, rtEnd);
+
+  assert.ok(!rtBlock.includes("'cursor:' + entity"), 'subscribeRealtime must NOT advance sync_meta cursor from unordered events');
+  assert.ok(rtBlock.includes('deltaPullAll()'), 'subscribeRealtime must run deltaPullAll on SUBSCRIBED reconnect');
+  assert.ok(syncEngine.includes('deltaPullAll({ full = false } = {})'), 'deltaPullAll must support full reconciliation mode');
+  assert.ok(syncEngine.includes('deltaPullAll({ full: true })'), 'activateSignedInSession must run full background reconciliation on reload');
+  assert.ok(syncEngine.includes('parsedMs - 5000'), 'incremental deltaPullAll must apply 5s overlap window');
+});
