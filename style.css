@@ -1638,3 +1638,58 @@ button, .button, a, select, input, .filter-pill, .mobile-bottom-bar a {
   font-size: 0.88rem;
   color: var(--muted);
 }
+.inventory-finance-bar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+.inventory-fin-chip {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-muted);
+  border: 1px solid var(--line);
+}
+.inventory-fin-chip small {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.inventory-fin-chip strong {
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+.inventory-fin-chip.is-remaining {
+  border-color: #d9770666;
+  background: #fef3c722;
+}
+.inventory-fin-chip.is-remaining strong {
+  color: #b45309;
+}
+.inventory-fin-chip.is-profit {
+  border-color: #16a34a66;
+  background: #dcfce722;
+}
+.inventory-fin-chip.is-profit strong {
+  color: #15803d;
+}
+.inventory-quick-add {
+  display: grid;
+  grid-template-columns: minmax(180px, 2fr) minmax(120px, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--surface-quiet);
+  border: 1px solid var(--line);
+}
+.inventory-quick-add select,
+.inventory-quick-add input {
+  min-height: 44px;
+  width: 100%;
+}
+@media (max-width: 640px) {
+  .inventory-quick-add {
+    grid-template-columns: 1fr;
+  }
+}

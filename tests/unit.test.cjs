@@ -428,4 +428,7 @@ test('inventory supports multi-subscriber shared accounts with one-click add-sub
   const htmlCode = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
   assert.ok(htmlCode.includes('id="existingCustomerPicker"'), 'editor must include existing customer picker dropdown');
   assert.ok(appCode.includes('function renderExistingCustomerOptions('), 'app.js must populate existing customer picker');
+  assert.ok(appCode.includes('inventory-finance-bar'), 'inventory cards must render live cost-recovery finance bar');
+  assert.ok(appCode.includes('inventory-quick-add'), 'inventory cards must include inline quick-add existing member form');
+  assert.ok(appCode.includes('المتبقي لتغطية التكلفة'), 'inventory finance bar must compute remaining cost to recover');
 });

@@ -569,15 +569,40 @@ function saveArchivedCustomersSet(set) {
   try { localStorage.setItem(ARCHIVED_CUSTOMERS_KEY, JSON.stringify(Array.from(set))); } catch { /* Ignore */ }
 }
 
+function getUniqueCustomersList() {
+  const seen = new Map();
+  for (const item of records) {
+    if (item.type !== 'sale' || !item.whatsapp) continue;
+    const key = customerKey(item);
+    if (!seen.has(key)) {
+      seen.set(key, { key, customer: item.customer || '', whatsapp: item.whatsapp });
+    } else if (!seen.get(key).customer && item.customer) {
+      seen.get(key).customer = item.customer;
+    }
+  }
+  return Array.from(seen.values()).sort((a, b) => (a.customer || a.whatsapp).localeCompare(b.customer || b.whatsapp));
+}
+
 function renderInventory(sales = []) {
   const host = byId('inventoryList');
   if (!host) return;
   const stocks = records.filter(record => record.type === 'stock');
+  const existingCustomers = getUniqueCustomersList();
+
   const cards = stocks.map(record => {
     const stockEmail = (record.email || '').trim().toLowerCase();
     const linked = stockEmail
       ? sales.filter(item => (item.email || '').trim().toLowerCase() === stockEmail)
       : [];
+
+    const masterCost = priceField(record.wholesale);
+    const cur = (record.currency || '').trim();
+    let collected = 0;
+    for (const sub of linked) {
+      const pay = payment(sub);
+      const val = pay ? pay.paid : (priceField(sub.paid) ?? priceField(sub.salePrice) ?? 0);
+      collected += val;
+    }
 
     const card = element('article', '', 'inventory-account-card');
     const head = element('div', '', 'inventory-account-head');
@@ -595,38 +620,149 @@ function renderInventory(sales = []) {
     const details = [
       planLabel(record),
       record.supplier,
-      record.wholesale ? (t('التكلفة') + ': ' + money(record.wholesale, record.currency)) : '',
       endDate(record) ? (t('ينتهي') + ': ' + endDate(record)) : ''
     ].filter(Boolean).join(' · ');
     if (details) meta.append(element('small', details));
 
     const actionsWrap = element('div', '', 'actions');
-    actionsWrap.append(link(t('＋ إضافة مشترك على هذا الحساب'), '#new-from-stock/' + encodeURIComponent(record.id), 'button primary'));
+    actionsWrap.append(link(t('عميل جديد…'), '#new-from-stock/' + encodeURIComponent(record.id), 'button secondary'));
     const baseActions = recordActions(record);
     while (baseActions.firstChild) actionsWrap.append(baseActions.firstChild);
 
     head.append(meta, actionsWrap);
     card.append(head);
 
+    // Live Cost-Recovery & Profit Strip
+    const finBar = element('div', '', 'inventory-finance-bar');
+    const makeFinChip = (label, val, extraClass = '') => {
+      const chip = element('div', '', ('inventory-fin-chip ' + extraClass).trim());
+      chip.append(element('small', label), element('strong', val));
+      return chip;
+    };
+    if (masterCost !== null) {
+      const remaining = Math.max(0, masterCost - collected);
+      const netProfit = Math.max(0, collected - masterCost);
+      finBar.append(
+        makeFinChip(t('تكلفة الحساب'), money(masterCost, cur)),
+        makeFinChip(t('المحصّل من المشتركين'), money(collected, cur)),
+        remaining > 0
+          ? makeFinChip(t('المتبقي لتغطية التكلفة'), money(remaining, cur), 'is-remaining')
+          : makeFinChip(t('صافي ربح الحساب'), '+' + money(netProfit, cur), 'is-profit')
+      );
+    } else {
+      finBar.append(makeFinChip(t('المحصّل من المشتركين'), money(collected, cur)));
+    }
+    card.append(finBar);
+
+    // Inline Quick-Add Existing Member to this Account
+    if (stockEmail) {
+      const quickForm = element('form', '', 'inventory-quick-add');
+      const select = document.createElement('select');
+      select.setAttribute('aria-label', t('اختر عميلاً موجوداً'));
+      select.replaceChildren(
+        new Option(existingCustomers.length ? t('اختر عميلاً موجوداً لإضافته…') : t('لا يوجد عملاء مسجلون بعد'), ''),
+        ...existingCustomers.map(c => new Option(c.customer ? (c.customer + ' · ' + c.whatsapp) : c.whatsapp, c.key))
+      );
+      const paidInput = document.createElement('input');
+      paidInput.type = 'number';
+      paidInput.min = '0';
+      paidInput.step = 'any';
+      paidInput.inputMode = 'decimal';
+      paidInput.placeholder = cur ? (t('كم دفع؟') + ' (' + cur + ')') : t('كم دفع؟');
+      paidInput.setAttribute('aria-label', t('المبلغ المدفوع'));
+
+      const addBtn = element('button', t('＋ إضافة للحساب'), 'primary');
+      addBtn.type = 'submit';
+      if (!existingCustomers.length) {
+        select.disabled = true;
+        paidInput.disabled = true;
+        addBtn.disabled = true;
+      }
+
+      quickForm.onsubmit = async ev => {
+        ev.preventDefault();
+        const chosenKey = select.value;
+        if (!chosenKey) {
+          byId('status').textContent = t('اختر عميلاً من القائمة أولاً.');
+          select.focus();
+          return;
+        }
+        const chosen = existingCustomers.find(c => c.key === chosenKey);
+        if (!chosen) return;
+        const paidStr = paidInput.value.trim();
+        if (paidStr !== '' && priceField(paidStr) === null) {
+          byId('status').textContent = t('أدخل مبلغاً صحيحاً.');
+          paidInput.focus();
+          return;
+        }
+        addBtn.disabled = true;
+        try {
+          const now = localDateTime();
+          const today = now.slice(0, 10);
+          const nowTime = now.slice(11, 16);
+          const newRec = normalize({
+            id: crypto.randomUUID(),
+            type: 'sale',
+            customer: chosen.customer,
+            whatsapp: chosen.whatsapp,
+            title: record.title,
+            plan: record.plan || 'shared',
+            customPlan: record.customPlan || '',
+            date: today,
+            time: nowTime,
+            duration: record.endDate ? '' : (record.duration || '1'),
+            unit: record.endDate ? '' : (record.unit || 'months'),
+            unitName: record.unitName || '',
+            unitDays: record.unitDays || '',
+            endDate: record.endDate || '',
+            saleDate: today,
+            supplier: record.supplier || '',
+            supplierUrl: record.supplierUrl || '',
+            email: record.email || '',
+            password: record.password || '',
+            extra: record.extra || '',
+            wholesale: '',
+            salePrice: paidStr,
+            amount: paidStr,
+            paid: paidStr,
+            currency: cur,
+            notes: ''
+          });
+          await save(store => store.put(newRec), undefined, { record: newRec });
+          byId('status').textContent = t('تمت إضافة المشترك على الحساب وتحديث الرصيد.');
+        } catch {
+          byId('status').textContent = t('تعذّر إضافة المشترك على الحساب.');
+        } finally {
+          addBtn.disabled = false;
+        }
+      };
+
+      quickForm.append(select, paidInput, addBtn);
+      card.append(quickForm);
+    } else {
+      card.append(element('p', t('أضف إيميل لهذا الحساب عبر «تعديل» لتتمكن من ربط المشتركين تحته.'), 'inventory-sub-empty'));
+    }
+
     const subsBox = element('div', '', 'inventory-subscribers');
     subsBox.append(element('div', t('المشتركون على هذا الحساب') + ' (' + format.format(linked.length) + ')', 'inventory-subscribers-title'));
     if (linked.length) {
       for (const sub of linked) {
+        const pay = payment(sub);
+        const paidVal = pay ? pay.paid : (priceField(sub.paid) ?? priceField(sub.salePrice));
         const subMeta = [
-          sub.salePrice ? money(sub.salePrice, sub.currency) : '',
-          payment(sub)?.due > 0 ? t('المتبقي {amount}', { amount: money(payment(sub).due, sub.currency) }) : ''
+          paidVal !== null ? (t('دفع') + ': ' + money(paidVal, sub.currency || cur)) : '',
+          pay?.due > 0 ? t('المتبقي {amount}', { amount: money(pay.due, sub.currency || cur) }) : ''
         ].filter(Boolean).join(' · ') || planLabel(sub);
         subsBox.append(subscriptionRow(sub, subMeta));
       }
     } else {
-      subsBox.append(element('p', t('لا يوجد مشتركون على هذا الحساب بعد — اضغط «＋ إضافة مشترك على هذا الحساب».'), 'inventory-sub-empty'));
+      subsBox.append(element('p', t('لا يوجد مشتركون على هذا الحساب بعد — اختر عميلاً بالأعلى وأدخل المبلغ لإضافته فوراً.'), 'inventory-sub-empty'));
     }
     card.append(subsBox);
     return card;
   });
   renderRows(host, cards, t('ما في حسابات بالمخزون.'));
 }
-
 function renderCustomerSearch() {
   const search = byId('search').value.trim().toLowerCase();
   const phone = phoneKey(search);
