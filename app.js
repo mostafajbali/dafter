@@ -544,7 +544,7 @@ function render() {
   customerGroups = groups;
   renderCustomerSearch();
   renderReuseOptions();
-  renderExistingCustomerOptions(type, groupKey);
+  renderExistingCustomerOptions();
   renderSuppliers(sales);
   renderExpenses();
   renderAlertsCenter(sales);
@@ -934,6 +934,7 @@ function openEditor(record, type, groupKey, renewal, stockAccount) {
     }
   }
   renderReuseOptions();
+  renderExistingCustomerOptions(type, groupKey);
   byId('entryHeading').textContent = type === 'stock' ? t('بيانات الحساب المخزّن') : type === 'sale' ? t('العميل والتفعيل') : t('بيانات المهمة');
   byId('formTitle').textContent = renewal ? t('تجديد الاشتراك') : record ? t('تعديل السجل') : stockAccount ? `${t('إضافة مشترك على حساب')}: ${stockAccount.title}` : type === 'task' ? t('إضافة مهمة') : type === 'stock' ? t('إضافة حساب للمخزون') : groupKey ? t('إضافة اشتراك') : t('إضافة عميل واشتراك');
   byId('cancel').href = type === 'task' ? '#tasks' : (type === 'stock' || stockAccount) ? '#inventory' : record || groupKey ? '#customer/' + encodeURIComponent(groupKey || customerKey(record)) : '#customers';
