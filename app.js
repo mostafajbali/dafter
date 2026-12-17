@@ -544,6 +544,7 @@ function render() {
   customerGroups = groups;
   renderCustomerSearch();
   renderReuseOptions();
+  renderExistingCustomerOptions(type, groupKey);
   renderSuppliers(sales);
   renderExpenses();
   renderAlertsCenter(sales);
@@ -879,6 +880,7 @@ function openEditor(record, type, groupKey, renewal, stockAccount) {
   renewalSource = renewal ? record : undefined;
   form.reset();
   byId('reuseSubscription').value = '';
+  if (byId('existingCustomerPicker')) byId('existingCustomerPicker').value = '';
   const now = localDateTime();
   fields.type.value = type;
   fields.date.value = now.slice(0, 10);
@@ -938,6 +940,46 @@ function openEditor(record, type, groupKey, renewal, stockAccount) {
   byId('legacyPasswordHint').hidden = !record?.secret;
   byId('formError').textContent = '';
   updateFields();
+}
+
+function renderExistingCustomerOptions(type = fields.type.value, groupKey = '') {
+  const picker = byId('existingCustomerPicker');
+  const wrap = byId('existingCustomerField');
+  if (!picker || !wrap) return;
+  const show = !editing && !renewalSource && type === 'sale' && !groupKey;
+  const seen = new Map();
+  if (show) {
+    for (const item of records) {
+      if (item.type !== 'sale' || !item.whatsapp) continue;
+      const key = customerKey(item);
+      if (!seen.has(key)) {
+        seen.set(key, { key, customer: item.customer || '', whatsapp: item.whatsapp });
+      } else if (!seen.get(key).customer && item.customer) {
+        seen.get(key).customer = item.customer;
+      }
+    }
+  }
+  const list = Array.from(seen.values()).sort((a, b) => (a.customer || a.whatsapp).localeCompare(b.customer || b.whatsapp));
+  const selected = picker.value;
+  picker.replaceChildren(
+    new Option(t('— عميل جديد أو اختر من القائمة —'), ''),
+    ...list.map(c => new Option(c.customer ? (c.customer + ' · ' + c.whatsapp) : c.whatsapp, c.key))
+  );
+  if (list.some(c => c.key === selected)) picker.value = selected;
+  wrap.hidden = !show || list.length === 0;
+  picker.disabled = wrap.hidden;
+}
+
+if (byId('existingCustomerPicker')) {
+  byId('existingCustomerPicker').onchange = event => {
+    const key = event.target.value;
+    if (!key) return;
+    const match = records.find(item => item.type === 'sale' && customerKey(item) === key);
+    if (!match) return;
+    fields.customer.value = match.customer || '';
+    fields.whatsapp.value = match.whatsapp || '';
+    updateFields();
+  };
 }
 
 function renderReuseOptions() {

@@ -425,4 +425,7 @@ test('inventory supports multi-subscriber shared accounts with one-click add-sub
   assert.ok(appCode.includes('#new-from-stock/'), 'inventory cards must link to #new-from-stock/ flow');
   assert.ok(appCode.includes("route === 'new-from-stock'"), 'showRoute must handle new-from-stock route');
   assert.ok(cssCode.includes('.inventory-account-card'), 'style.css must style inventory account cards');
+  const htmlCode = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
+  assert.ok(htmlCode.includes('id="existingCustomerPicker"'), 'editor must include existing customer picker dropdown');
+  assert.ok(appCode.includes('function renderExistingCustomerOptions('), 'app.js must populate existing customer picker');
 });

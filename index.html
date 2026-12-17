@@ -21,7 +21,7 @@
 <script src="./modules/auth-gate.js?v=38" defer></script>
 <script src="./i18n.js?v=28" defer></script>
 <script src="./backup.js" defer></script>
-<script src="./app.js?v=38" defer></script>
+<script src="./app.js?v=39" defer></script>
 <script src="./cloud-device.js" defer></script>
 <script src="./cloud.js?v=19" defer></script>
 </head>
@@ -325,6 +325,7 @@
 <div class="fields">
 <label id="reuseField" class="wide" hidden><span>استخدم بيانات اشتراك سابق</span><select id="reuseSubscription"></select><small>ينسخ الخدمة والمدة والمورّد والأسعار والعملة. تبقى بيانات الدخول والدفعات مستقلة.</small></label>
 <div id="identityFields" class="fields wide">
+<label id="existingCustomerField" class="wide" hidden><span>اختر عميلاً موجوداً مسبقاً (اختياري)</span><select id="existingCustomerPicker"></select><small>يُعبّئ الاسم ورقم الواتساب تلقائياً دون إعادة إدخالهما.</small></label>
 <label id="customerNameField">اسم العميل (اختياري)<input name="customer" maxlength="200" autocomplete="off"></label>
 <label id="customerPhoneField">رقم واتساب العميل<input name="whatsapp" type="tel" dir="ltr" inputmode="tel" maxlength="40" placeholder="+962…" autocomplete="off"></label>
 <label>نوع الاشتراك<select name="plan" required><option value="shared">اشتراك مشترك</option><option value="private">اشتراك خاص</option><option value="custom">نوع اشتراك مخصص</option></select></label>
