@@ -355,3 +355,74 @@ test('sync-engine never advances cursor from unordered Realtime events and recon
   assert.ok(syncEngine.includes('deltaPullAll({ full: true })'), 'activateSignedInSession must run full background reconciliation on reload');
   assert.ok(syncEngine.includes('parsedMs - 5000'), 'incremental deltaPullAll must apply 5s overlap window');
 });
+
+test('editor supports invite-only email activation without password and flexible supplier contact', () => {
+  const vm = require('node:vm');
+  const html = fs.readFileSync(path.join(REPO, 'index.html'), 'utf8');
+  const appCode = fs.readFileSync(path.join(REPO, 'app.js'), 'utf8');
+  const editorCode = fs.readFileSync(path.join(REPO, 'modules', 'editor-fields.js'), 'utf8');
+
+  assert.ok(html.includes('name="activationType"'), 'index.html must include activationType selector');
+  assert.ok(html.includes('value="invite"'), 'activationType must include invite-only option');
+  assert.ok(!appCode.includes('أدخل رقم جوال المورّد أو رابط موقع أو واتساب صالح'), 'supplier contact must not block plain phone/handle/contact text');
+
+  // Verify editor-fields hides and disables password when invite mode is selected
+  const sandbox = {};
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(editorCode, sandbox);
+
+  const nodes = new Map();
+  const node = id => {
+    if (!nodes.has(id)) nodes.set(id, { id, hidden: false, disabled: false, textContent: '', value: '' });
+    return nodes.get(id);
+  };
+  const fields = {
+    type: { value: 'sale' },
+    plan: { value: 'shared' },
+    customPlan: { disabled: false, required: false },
+    term: { value: 'duration' },
+    unit: { value: 'months', disabled: false },
+    duration: { value: '1', disabled: false, required: false },
+    unitName: { value: '', disabled: false, required: false },
+    unitDays: { value: '', disabled: false, required: false },
+    endDate: { value: '', disabled: false, required: false, min: '' },
+    date: { value: '2026-12-17' },
+    time: { disabled: false },
+    whatsapp: { required: false },
+    saleDate: { required: false },
+    title: { required: false },
+    state: { disabled: false },
+    currency: { value: 'USD' },
+    salePrice: { value: '20' },
+    wholesale: { value: '10' },
+    amount: { value: '20' },
+    paid: { value: '20' },
+    activationType: { value: 'invite' },
+    password: { disabled: false }
+  };
+  sandbox.DafterEditorFields.updateEditorFields({
+    byId: node,
+    form: { querySelectorAll: () => [] },
+    fields,
+    t: s => s,
+    endDate: () => '2027-01-17',
+    durationFromForm: () => ({ duration: '1', unit: 'months' }),
+    profit: () => 10,
+    payment: () => ({ due: 0 }),
+    money: v => String(v)
+  });
+
+  assert.equal(node('passwordField').hidden, true, 'passwordField must hide in invite-only mode');
+  assert.equal(fields.password.disabled, true, 'password input must be disabled in invite-only mode');
+  assert.ok(node('emailFieldLabel').textContent.includes('دعوة'), 'email label must clarify invite-only mode');
+});
+
+test('inventory supports multi-subscriber shared accounts with one-click add-subscriber flow', () => {
+  const appCode = fs.readFileSync(path.join(REPO, 'app.js'), 'utf8');
+  const cssCode = fs.readFileSync(path.join(REPO, 'style.css'), 'utf8');
+  assert.ok(appCode.includes('function renderInventory('), 'renderInventory must exist');
+  assert.ok(appCode.includes('#new-from-stock/'), 'inventory cards must link to #new-from-stock/ flow');
+  assert.ok(appCode.includes("route === 'new-from-stock'"), 'showRoute must handle new-from-stock route');
+  assert.ok(cssCode.includes('.inventory-account-card'), 'style.css must style inventory account cards');
+});

@@ -84,10 +84,22 @@
     byId('duePreview').textContent = amounts ? money(amounts.due, currency) : '—';
   }
 
+  function applyActivationVariant({ byId, fields, t }, isSubscription) {
+    const isInviteOnly = isSubscription && fields.activationType?.value === 'invite';
+    const passWrap = byId('passwordField');
+    if (passWrap) passWrap.hidden = isInviteOnly;
+    if (fields.password) fields.password.disabled = !isSubscription || isInviteOnly;
+    const emailLbl = byId('emailFieldLabel');
+    if (emailLbl) {
+      emailLbl.textContent = isInviteOnly ? t('إيميل العميل للتفعيل (دعوة)') : t('إيميل التفعيل');
+    }
+  }
+
   function updateEditorFields(ctx) {
     const mode = ctx.fields.type.value;
     const { isStock, isSubscription } = applyModeVisibility(ctx, mode);
     applyPlanVariant(ctx, isSubscription);
+    applyActivationVariant(ctx, isSubscription);
     const isCalendar = applyTermAndDuration(ctx, isSubscription);
     updateLabelsAndPreviews(ctx, { isStock, isSubscription, isCalendar });
   }

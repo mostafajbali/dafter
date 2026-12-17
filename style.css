@@ -1588,3 +1588,53 @@ button, .button, a, select, input, .filter-pill, .mobile-bottom-bar a {
 .auth-gate, .app-splash, dialog {
   overscroll-behavior: contain;
 }
+
+/* === Multi-Subscriber Inventory Account Cards === */
+.inventory-account-card {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  margin-bottom: 12px;
+}
+.inventory-account-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.inventory-account-meta {
+  display: grid;
+  gap: 4px;
+}
+.inventory-account-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.inventory-account-email {
+  font-size: 0.9rem;
+  color: var(--muted);
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: start;
+}
+.inventory-subscribers {
+  display: grid;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+.inventory-subscribers-title {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+.inventory-sub-empty {
+  font-size: 0.88rem;
+  color: var(--muted);
+}

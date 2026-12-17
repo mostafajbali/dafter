@@ -11,17 +11,17 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./icon-192.png">
-<link rel="stylesheet" href="./style.css?v=37">
+<link rel="stylesheet" href="./style.css?v=38">
 <script src="./env-config.js" defer></script>
 <script src="./vendor/supabase.js" defer></script>
 <script src="./sync-core.js?v=37" defer></script>
 <script src="./sync-engine.js?v=36" defer></script>
-<script src="./modules/editor-fields.js?v=37" defer></script>
+<script src="./modules/editor-fields.js?v=38" defer></script>
 <script src="./modules/dashboard-widgets.js?v=37" defer></script>
 <script src="./modules/auth-gate.js?v=38" defer></script>
 <script src="./i18n.js?v=28" defer></script>
 <script src="./backup.js" defer></script>
-<script src="./app.js?v=37" defer></script>
+<script src="./app.js?v=38" defer></script>
 <script src="./cloud-device.js" defer></script>
 <script src="./cloud.js?v=19" defer></script>
 </head>
@@ -215,7 +215,7 @@
 <h2>إضافة أو تحديث مورد</h2>
 <div class="fields">
 <label>اسم المورّد<input id="supplierNameInput" name="supplier_name" maxlength="200" required></label>
-<label>رابط أو رقم جوال المورّد<input id="supplierContactInput" name="supplier_contact" type="text" dir="ltr" spellcheck="false" maxlength="1000" placeholder="https://… أو 0791234567"></label>
+<label>تواصل المورّد (رقم جوال أو رابط موقع)<input id="supplierContactInput" name="supplier_contact" type="text" dir="ltr" spellcheck="false" maxlength="1000" placeholder="0791234567 أو https://… أو @username"></label>
 <label class="wide">ملاحظات<input id="supplierNotesInput" name="supplier_notes" maxlength="1000"></label>
 </div>
 <div class="actions"><button class="primary" type="submit">حفظ المورّد</button></div>
@@ -354,12 +354,13 @@
 </div>
 </section>
 <section class="panel">
-<h2>المورّد وبيانات الدخول</h2>
+<h2>المورّد وطريقة التفعيل</h2>
 <div class="fields">
 <label>المورّد أو المنصّة<input name="supplier" maxlength="200"></label>
-<label>رابط أو رقم جوال المورّد<input name="supplierUrl" type="text" dir="ltr" maxlength="1000" placeholder="https://… أو 0791234567"></label>
-<label>إيميل التفعيل<input name="email" type="email" dir="auto" maxlength="254"></label>
-<label>كلمة مرور الاشتراك<input name="password" type="text" dir="auto" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="500" aria-describedby="legacyPasswordHint"><small id="legacyPasswordHint" hidden>كلمة المرور القديمة مشفّرة. أدخلها مرة واحدة لعرضها كنص واضح.</small></label>
+<label>تواصل المورّد (رقم جوال أو رابط موقع)<input name="supplierUrl" type="text" dir="ltr" spellcheck="false" maxlength="1000" placeholder="0791234567 أو https://… أو @username"></label>
+<label class="wide">طريقة التفعيل<select name="activationType"><option value="credentials">إيميل وكلمة مرور</option><option value="invite">دعوة على إيميل العميل فقط (بدون كلمة مرور)</option></select></label>
+<label><span id="emailFieldLabel">إيميل التفعيل</span><input name="email" type="email" dir="auto" spellcheck="false" maxlength="254" placeholder="name@example.com"></label>
+<label id="passwordField">كلمة مرور الاشتراك<input name="password" type="text" dir="auto" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="500" aria-describedby="legacyPasswordHint"><small id="legacyPasswordHint" hidden>كلمة المرور القديمة مشفّرة. أدخلها مرة واحدة لعرضها كنص واضح.</small></label>
 <label class="wide">بيانات إضافية<textarea name="extra" rows="2" maxlength="2000"></textarea></label>
 </div>
 </section>

@@ -244,17 +244,23 @@ function renderDashboardChart(totalBucket, sales = []) {
 }
 
 function supplierLink(value) {
-  const contact = value.trim();
+  const contact = (value || '').trim();
+  if (!contact) return '';
   if (/^\+?[0-9٠-٩۰-۹][0-9٠-٩۰-۹ ().-]*$/.test(contact)) {
     const digits = contact.replace(/[٠-٩۰-۹]/g, digit => String(digit.charCodeAt(0) % 16)).replace(/[^0-9]/g, '');
     if (digits.length >= 7 && digits.length <= 17) {
       return 'tel:' + (contact.startsWith('+') ? '+' : '') + digits;
     }
   }
-  try {
-    const url = new URL(contact);
-    if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) return url.href;
-  } catch { /* Empty or invalid URL. */ }
+  const candidate = /^https?:\/\//i.test(contact)
+    ? contact
+    : (/^[a-z0-9-]+(\.[a-z0-9-]+)+(\/.*)?$/i.test(contact) ? 'https://' + contact : '');
+  if (candidate) {
+    try {
+      const url = new URL(candidate);
+      if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) return url.href;
+    } catch { /* Empty or invalid URL. */ }
+  }
   return '';
 }
 
@@ -541,14 +547,7 @@ function render() {
   renderSuppliers(sales);
   renderExpenses();
   renderAlertsCenter(sales);
-  renderRows(byId('inventoryList'), records.filter(record => record.type === 'stock').map(record => {
-    const row = element('article', '', 'list-row');
-    const info = element('span', '');
-    info.append(element('strong', record.title),
-      element('small', [planLabel(record), record.supplier, endDate(record)].filter(Boolean).join(' · ')));
-    row.append(info, recordActions(record));
-    return row;
-  }), t('ما في حسابات بالمخزون.'));
+  renderInventory(sales);
   renderRows(byId('taskList'), tasks.map(record => {
     const row = element('article', '', 'list-row');
     const info = element('span', '');
@@ -567,6 +566,64 @@ function getArchivedCustomersSet() {
 }
 function saveArchivedCustomersSet(set) {
   try { localStorage.setItem(ARCHIVED_CUSTOMERS_KEY, JSON.stringify(Array.from(set))); } catch { /* Ignore */ }
+}
+
+function renderInventory(sales = []) {
+  const host = byId('inventoryList');
+  if (!host) return;
+  const stocks = records.filter(record => record.type === 'stock');
+  const cards = stocks.map(record => {
+    const stockEmail = (record.email || '').trim().toLowerCase();
+    const linked = stockEmail
+      ? sales.filter(item => (item.email || '').trim().toLowerCase() === stockEmail)
+      : [];
+
+    const card = element('article', '', 'inventory-account-card');
+    const head = element('div', '', 'inventory-account-head');
+    const meta = element('div', '', 'inventory-account-meta');
+    const titleRow = element('div', '', 'inventory-account-title');
+    titleRow.append(
+      element('strong', record.title),
+      remainingBadge(record),
+      element('span', format.format(linked.length) + ' ' + t('مشترك'), 'count-pill')
+    );
+    meta.append(titleRow);
+    if (record.email) {
+      meta.append(element('span', record.email, 'inventory-account-email'));
+    }
+    const details = [
+      planLabel(record),
+      record.supplier,
+      record.wholesale ? (t('التكلفة') + ': ' + money(record.wholesale, record.currency)) : '',
+      endDate(record) ? (t('ينتهي') + ': ' + endDate(record)) : ''
+    ].filter(Boolean).join(' · ');
+    if (details) meta.append(element('small', details));
+
+    const actionsWrap = element('div', '', 'actions');
+    actionsWrap.append(link(t('＋ إضافة مشترك على هذا الحساب'), '#new-from-stock/' + encodeURIComponent(record.id), 'button primary'));
+    const baseActions = recordActions(record);
+    while (baseActions.firstChild) actionsWrap.append(baseActions.firstChild);
+
+    head.append(meta, actionsWrap);
+    card.append(head);
+
+    const subsBox = element('div', '', 'inventory-subscribers');
+    subsBox.append(element('div', t('المشتركون على هذا الحساب') + ' (' + format.format(linked.length) + ')', 'inventory-subscribers-title'));
+    if (linked.length) {
+      for (const sub of linked) {
+        const subMeta = [
+          sub.salePrice ? money(sub.salePrice, sub.currency) : '',
+          payment(sub)?.due > 0 ? t('المتبقي {amount}', { amount: money(payment(sub).due, sub.currency) }) : ''
+        ].filter(Boolean).join(' · ') || planLabel(sub);
+        subsBox.append(subscriptionRow(sub, subMeta));
+      }
+    } else {
+      subsBox.append(element('p', t('لا يوجد مشتركون على هذا الحساب بعد — اضغط «＋ إضافة مشترك على هذا الحساب».'), 'inventory-sub-empty'));
+    }
+    card.append(subsBox);
+    return card;
+  });
+  renderRows(host, cards, t('ما في حسابات بالمخزون.'));
 }
 
 function renderCustomerSearch() {
@@ -679,13 +736,17 @@ function renderCustomer(key) {
       supplier = link(record.supplier || t('فتح رابط المورّد'), url);
       supplier.target = '_blank';
       supplier.rel = 'noopener noreferrer';
+    } else if (record.supplierUrl) {
+      supplier = [record.supplier, record.supplierUrl].filter(Boolean).join(' · ');
     }
     for (const [label, value, destination = facts] of [
       [t('الخدمة'), record.title === (plans[record.plan] || record.customPlan || record.title) ? '' : record.title],
       [t('تاريخ البيع'), salesDate(record)], [t('تاريخ التفعيل'), record.date], [t('وقت التفعيل'), record.time],
       [t('تاريخ الانتهاء'), time?.end], [t('مدّة الاشتراك'), time && t('{count} يوم', { count: format.format(time.total) })],
       [t('المدة المستهلكة'), time && t('{count} يوم', { count: format.format(time.consumed) })],
-      [t('المورّد أو المنصّة'), supplier], [t('إيميل التفعيل'), record.email],
+      [t('المورّد أو المنصّة'), supplier],
+      [t('طريقة التفعيل'), record.email && !record.password && !record.secret ? t('دعوة على إيميل العميل (بدون كلمة مرور)') : ''],
+      [t('إيميل التفعيل'), record.email],
       [t('كلمة المرور'), record.password || (record.secret ? t('أعد إدخال كلمة المرور من شاشة التعديل لعرضها.') : '')],
       [t('مرجع كلمة المرور'), record.reference], [t('البيانات الإضافية'), record.extra], [t('ملاحظات'), record.notes],
       [t('سعر الشراء من المورّد (جملة)'), money(record.wholesale, record.currency), paymentFacts], [t('العملة'), record.currency, paymentFacts],
@@ -813,7 +874,7 @@ function updateFields() {
   });
 }
 
-function openEditor(record, type, groupKey, renewal) {
+function openEditor(record, type, groupKey, renewal, stockAccount) {
   editing = renewal ? undefined : record;
   renewalSource = renewal ? record : undefined;
   form.reset();
@@ -835,6 +896,21 @@ function openEditor(record, type, groupKey, renewal) {
         fields.plan.value = 'custom';
         fields.customPlan.value = record.title;
       }
+      if (fields.activationType) {
+        fields.activationType.value = (record.email && !record.password && !record.secret) ? 'invite' : 'credentials';
+      }
+    }
+  } else if (stockAccount) {
+    for (const name of ['title', 'plan', 'customPlan', 'email', 'password', 'extra', 'supplier', 'supplierUrl', 'currency', 'duration', 'unit']) {
+      if (fields.namedItem(name) && stockAccount[name]) fields[name].value = stockAccount[name];
+    }
+    fields.plan.value ||= 'shared';
+    fields.unit.value ||= 'months';
+    restoreCustomUnit(stockAccount);
+    fields.term.value = stockAccount.endDate ? 'calendar' : 'duration';
+    if (stockAccount.endDate) fields.endDate.value = stockAccount.endDate;
+    if (fields.activationType) {
+      fields.activationType.value = (stockAccount.email && !stockAccount.password && !stockAccount.secret) ? 'invite' : 'credentials';
     }
   } else if (groupKey) {
     fields.whatsapp.value = records.find(item => item.type === 'sale' && customerKey(item) === groupKey)?.whatsapp || '';
@@ -857,8 +933,8 @@ function openEditor(record, type, groupKey, renewal) {
   }
   renderReuseOptions();
   byId('entryHeading').textContent = type === 'stock' ? t('بيانات الحساب المخزّن') : type === 'sale' ? t('العميل والتفعيل') : t('بيانات المهمة');
-  byId('formTitle').textContent = renewal ? t('تجديد الاشتراك') : record ? t('تعديل السجل') : type === 'task' ? t('إضافة مهمة') : type === 'stock' ? t('إضافة حساب للمخزون') : groupKey ? t('إضافة اشتراك') : t('إضافة عميل واشتراك');
-  byId('cancel').href = type === 'task' ? '#tasks' : type === 'stock' ? '#inventory' : record || groupKey ? '#customer/' + encodeURIComponent(groupKey || customerKey(record)) : '#customers';
+  byId('formTitle').textContent = renewal ? t('تجديد الاشتراك') : record ? t('تعديل السجل') : stockAccount ? `${t('إضافة مشترك على حساب')}: ${stockAccount.title}` : type === 'task' ? t('إضافة مهمة') : type === 'stock' ? t('إضافة حساب للمخزون') : groupKey ? t('إضافة اشتراك') : t('إضافة عميل واشتراك');
+  byId('cancel').href = type === 'task' ? '#tasks' : (type === 'stock' || stockAccount) ? '#inventory' : record || groupKey ? '#customer/' + encodeURIComponent(groupKey || customerKey(record)) : '#customers';
   byId('legacyPasswordHint').hidden = !record?.secret;
   byId('formError').textContent = '';
   updateFields();
@@ -906,12 +982,13 @@ function showRoute({ initializeEditor = false, focus = false } = {}) {
   let id;
   try { id = decodeURIComponent(encoded || ''); } catch { id = ''; }
   const record = (route === 'edit' || route === 'renew') && records.find(item => item.id === id);
+  const stockAccount = route === 'new-from-stock' && records.find(item => item.type === 'stock' && item.id === id);
   let screen = 'dashboard';
   if (route === 'customers' || route === 'tasks' || route === 'reports' || route === 'cloud' || route === 'inventory' || route === 'suppliers' || route === 'expenses') screen = route;
   if (route === 'customer') screen = 'detail';
-  if (route === 'new' || route === 'new-task' || route === 'new-stock' || record) {
+  if (route === 'new' || route === 'new-task' || route === 'new-stock' || stockAccount || record) {
     screen = 'editor';
-    if (initializeEditor) openEditor(record || undefined, record?.type || (route === 'new-task' ? 'task' : route === 'new-stock' ? 'stock' : 'sale'), route === 'new' ? id : '', route === 'renew');
+    if (initializeEditor) openEditor(record || undefined, record?.type || (route === 'new-task' ? 'task' : route === 'new-stock' ? 'stock' : 'sale'), route === 'new' ? id : '', route === 'renew', stockAccount || undefined);
   }
   for (const section of document.querySelectorAll('.screen')) section.hidden = section.id !== screen;
   if (screen === 'detail') renderCustomer(id);
@@ -955,6 +1032,7 @@ document.addEventListener('dafter-language-changed', event => {
   else renderWorkspaceTitle(document.querySelector('.screen:not([hidden])'));
 });
 form.addEventListener('input', updateFields);
+form.addEventListener('change', updateFields);
 form.onsubmit = async event => {
   event.preventDefault();
   const submit = event.submitter || form.querySelector('[type=submit]');
@@ -964,6 +1042,9 @@ form.onsubmit = async event => {
   const route = location.hash;
   const { password, ...data } = Object.fromEntries(new FormData(form));
   for (const key of Object.keys(data)) data[key] = data[key].trim();
+  const isInviteOnly = data.activationType === 'invite';
+  const effectivePassword = isInviteOnly ? '' : (password || '');
+  delete data.activationType;
   if (data.type !== 'task') {
     const sale = data.type === 'sale';
     if (data.unit === 'custom') Object.assign(data, durationFromForm());
@@ -971,10 +1052,6 @@ form.onsubmit = async event => {
     if ((sale && phoneKey(data.whatsapp).length < 7) || !end || end <= data.date ||
         (data.plan === 'custom' && !data.customPlan)) {
       byId('formError').textContent = sale ? t('راجع رقم واتساب العميل ونوع الاشتراك ومدّته.') : t('راجع نوع الاشتراك ومدّته.');
-      return;
-    }
-    if (data.supplierUrl && !supplierLink(data.supplierUrl)) {
-      byId('formError').textContent = t('أدخل رقم جوال المورّد أو رابط موقع أو واتساب صالح.');
       return;
     }
     const amounts = payment(data);
@@ -992,7 +1069,7 @@ form.onsubmit = async event => {
   }
   submit.disabled = true;
   try {
-    const record = normalize({ ...data, password, renewedFrom: previous?.id || current?.renewedFrom, secret: (current || previous)?.secret, customer: data.customer ?? (current || previous)?.customer ?? '', reference: (current || previous)?.reference, id: current?.id ?? crypto.randomUUID() });
+    const record = normalize({ ...data, password: effectivePassword, renewedFrom: previous?.id || current?.renewedFrom, secret: isInviteOnly ? undefined : (current || previous)?.secret, customer: data.customer ?? (current || previous)?.customer ?? '', reference: (current || previous)?.reference, id: current?.id ?? crypto.randomUUID() });
     const newCustomer = record.type === 'sale' && !current && !previous &&
       !records.some(item => item.type === 'sale' && customerKey(item) === customerKey(record));
     await save(store => store.put(record), newCustomer ? record.id : undefined, { record });
